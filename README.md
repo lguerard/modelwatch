@@ -104,8 +104,12 @@ A run (the 1st of the month at 04:00 by default):
 4. **Discovers candidates**: your extra models and your current family
    first, then curated families, then ollama.com (`search_page_count`
    pages of each list, most pulled first, at least `min_pulls`) interleaved
-   with the most downloaded GGUF repositories on Hugging Face (`hf_search`,
-   one per base model, at least `hf_min_downloads`). The size comes from
+   with GGUF repositories on Hugging Face that Ollama can pull
+   (`hf.co/<repo>:<quant>`): the most downloaded (at least
+   `hf_min_downloads`) and the trending ones, so new models are seen
+   before they are popular (`hf_search`, one per base model; a repository
+   needs one of `hf_quants` and, when vision is required, an `mmproj`
+   projector, checked from its file list before any download). The size comes from
    the registry manifest; a model must weigh at most `vram_budget_gb` − 1 GB
    and `max_download_gb`. `max_candidates` per run, different models first:
    every family's biggest size before any second size (up to `per_family`
