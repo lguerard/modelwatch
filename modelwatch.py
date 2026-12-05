@@ -520,7 +520,9 @@ DEFAULTS = {
         "hf_search": 60,
         "hf_api": "https://huggingface.co",
         "hf_min_downloads": 1000,
-        "hf_quants": ["Q4_K_M", "Q4_K_S", "IQ4_XS", "Q4_0"],
+        # In order of preference; 3 bits only when no 4-bit file fits.
+        "hf_quants": ["Q4_K_M", "UD-Q4_K_XL", "Q4_K_S", "IQ4_XS", "Q4_0",
+                      "UD-Q3_K_XL", "Q3_K_L", "Q3_K_M", "IQ3_M", "IQ3_XXS"],
         "extra_models": [],
         "vram_budget_gb": 9.5,
         "max_download_gb": 12,
@@ -1942,7 +1944,7 @@ def hf_families(fetch, notes):
         if base in bases:          # the same model quantized by someone else
             continue
         m = _HF_PARAMS.search(repo.split("/")[1])
-        if m and float(m[1]) * 0.45 > d["vram_budget_gb"]:     # too big even at 4 bits
+        if m and float(m[1]) * 0.35 > d["vram_budget_gb"]:     # too big even at 3 bits
             continue
         quants, projector = hf_quants(item)
         if quants is not None:     # files known: no request for what Ollama could not use
@@ -2030,8 +2032,9 @@ def registry_tags(name, fetch=None):
 
 
 # nvfp4 / fp8: Blackwell/Hopper formats; mlx: Apple. No need to pull them to
-# find out they do not run on a consumer card.
-_QUANT_HEAVY = re.compile(r"(fp16|bf16|q8_0|q6_k|q5_|fp32|nvfp4|fp8|mlx|-text\b|-base\b)", re.I)
+# find out they do not run on a consumer card. "-cloud": runs on Ollama's
+# servers, not on your card.
+_QUANT_HEAVY = re.compile(r"(fp16|bf16|q8_0|q6_k|q5_|fp32|nvfp4|fp8|mlx|-text\b|-base\b|cloud)", re.I)
 
 
 def plausible_tags(tags):
@@ -4053,6 +4056,8 @@ url: http://example.com/a#b
     assert "gemma4:e4b" in models and "qwen3.5:4b" in models, models
     d["per_family"] = 1
     # Too new for this Ollama: skipped before pulling, the next one takes the slot.
+    # "-cloud" tags run on Ollama's servers: a tiny manifest, nothing to measure here.
+    assert plausible_tags(["20b-cloud", "1t-cloud", "cloud", "8b"]) == ["8b"]
     assert version_tuple("v0.40.13") == (0, 40, 13) and needs_newer("0.40.13", "0.40.10")
     assert not needs_newer("0.40.13", "0.41.0") and not needs_newer("0.40.13", None)
     assert required_ollama("model requires ollama version v0.40.13 or newer (current version is v0.40.10)") == "0.40.13"
@@ -4133,6 +4138,18 @@ url: http://example.com/a#b
     # Every family's first size before any family's second size.
     firsts = [c.get("nth", 0) for c in picked]
     assert firsts == sorted(firsts), picked
+    # A 20B model: its 4-bit files are too big, the best 3-bit one that fits is tried.
+    mid = [{"id": "g/mid-20B-GGUF", "downloads": 5000, "tags": [],
+            "siblings": sib("mid-20B-Q4_K_M.gguf", "mid-20B-UD-Q3_K_XL.gguf", "mid-20B-Q3_K_M.gguf",
+                            "mid-20B-IQ3_XXS.gguf", "mmproj-mid-f16.gguf")}]
+    sizes.update({"hf.co/g/mid-20B-GGUF:Q4_K_M": 11.5, "hf.co/g/mid-20B-GGUF:UD-Q3_K_XL": 9.2,
+                  "hf.co/g/mid-20B-GGUF:Q3_K_M": 8.2, "hf.co/g/mid-20B-GGUF:IQ3_XXS": 7.0})
+    fams = hf_families(lambda u: (200, {}, json.dumps(mid).encode()) if "/api/models?" in u else fetch(u), [])
+    assert fams and fams[0]["quants"] == ["Q4_K_M", "UD-Q3_K_XL", "Q3_K_M", "IQ3_XXS"], fams
+    picked, seen, _n = discover({"ignored": {}, "intrinsic": {}, "results": {}}, "h1", "gemma4:12b",
+                                lambda u: (200, {}, json.dumps(mid).encode()) if "/api/models?" in u else fetch(u),
+                                man, limit=40)
+    assert "hf.co/g/mid-20B-GGUF:Q3_K_M" in [c["model"] for c in picked], picked
     d["per_family"], d["hf_search"] = 1, 0
     state["results"]["qwen3.5:14b@d-qwen3.5-14b"] = {"case_hash": "h1"}
     state["ignored"]["gemma4:12b-it-qat"] = "d-gemma4-12b-it-qat"

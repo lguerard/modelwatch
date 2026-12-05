@@ -177,7 +177,8 @@ discovery:
   min_pulls: 2000
   hf_search: 60              # Hugging Face GGUF repositories looked at (0 = off)
   hf_min_downloads: 1000
-  hf_quants: [Q4_K_M, Q4_K_S, IQ4_XS, Q4_0]   # first one found is used
+  hf_quants: [Q4_K_M, UD-Q4_K_XL, Q4_K_S, IQ4_XS, Q4_0, UD-Q3_K_XL, Q3_K_L, Q3_K_M, IQ3_M, IQ3_XXS]
+                             # first one that fits is used: 3 bits only if no 4-bit file fits
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
   vram_budget_gb: 9.5
   max_download_gb: 12
