@@ -50,6 +50,7 @@ import difflib
 import hashlib
 import hmac
 import importlib.util
+import itertools
 import json
 import os
 import re
@@ -482,7 +483,7 @@ def yaml_load(text):
 # Followed even when ollama.com discovery fails: general text + image models,
 # or families that recently were. A family missing from the registry is
 # simply skipped.
-DEFAULT_FAMILIES = ["gemma4", "gemma3", "qwen3.5", "qwen3-vl", "qwen2.5vl",
+DEFAULT_FAMILIES = ["gemma5", "gemma4", "gemma3", "qwen4", "qwen4-vl", "qwen3.5", "qwen3-vl", "qwen2.5vl",
                     "mistral-small3.2", "mistral-small3.1", "llama4", "llama3.2-vision",
                     "minicpm-v", "granite3.2-vision", "phi4-multimodal",
                     "glm4v", "glm-4.5v", "glm-4.1v", "internvl3.5", "internvl3", "kimi-vl",
@@ -1878,15 +1879,12 @@ def _site_pages(fetch, notes):
 _HF_PARAMS = re.compile(r"(?<![a-z0-9])(\d+(?:\.\d+)?)b(?![a-z])", re.I)
 
 
-def hf_families(fetch, notes):
-    """GGUF repositories on Hugging Face, most downloaded first: one per base model."""
+def _hf_list(fetch, notes, sort, limit):
+    """One Hugging Face model list (GGUF, the right pipeline), or []."""
     d = CFG["discovery"]
-    if not d["hf_search"]:
-        return []
-    vision = "vision" in d["required_capabilities"]
-    pipeline = "image-text-to-text" if vision else "text-generation"
-    url = (f"{d['hf_api']}/api/models?library=gguf&pipeline_tag={pipeline}&sort=downloads&direction=-1"
-           f"&limit={int(d['hf_search']) * 3}")
+    pipeline = "image-text-to-text" if "vision" in d["required_capabilities"] else "text-generation"
+    url = (f"{d['hf_api']}/api/models?library=gguf&pipeline_tag={pipeline}&sort={sort}&direction=-1"
+           f"&limit={limit}&expand%5B%5D=downloads&expand%5B%5D=tags&expand%5B%5D=siblings")
     status, _h, body = fetch(url)
     if status != 200:
         notes.append(_("note.http", url=url, status=status or "—"))
@@ -1898,10 +1896,44 @@ def hf_families(fetch, notes):
     if not isinstance(items, list):
         notes.append(_("note.no_models", url=url))
         return []
+    return [i for i in items if isinstance(i, dict)]
+
+
+def hf_quants(item):
+    """Quantizations of a repository that Ollama can pull (hf_quants order),
+    and whether it has a vision projector; (None, None) if its files are unknown."""
+    files = [str(f.get("rfilename") or "") for f in item.get("siblings") or [] if isinstance(f, dict)]
+    if not files:
+        return None, None
+    ggufs = [f.lower() for f in files if f.lower().endswith(".gguf")]
+    quants = [q for q in CFG["discovery"]["hf_quants"]
+              if any(re.search(r"(?<![a-z0-9])" + re.escape(q.lower()) + r"(?![a-z0-9])", f) for f in ggufs)]
+    return quants, any("mmproj" in f for f in ggufs)
+
+
+def hf_families(fetch, notes):
+    """GGUF repositories on Hugging Face that Ollama can run: the most
+    downloaded and the trending ones (new models have few downloads yet),
+    one per base model, with a vision projector when vision is required."""
+    d = CFG["discovery"]
+    if not d["hf_search"]:
+        return []
+    vision = "vision" in d["required_capabilities"]
+    n = int(d["hf_search"]) * 3
+    popular = _hf_list(fetch, notes, "downloads", n)
+    trending = _hf_list(fetch, notes, "trendingScore", n)
+    merged, ids = [], set()
+    for pair in itertools.zip_longest(popular, trending):        # alternate the two lists
+        for item, is_trending in zip(pair, (False, True)):
+            repo = str((item or {}).get("id") or (item or {}).get("modelId") or "")
+            if item and repo not in ids:
+                ids.add(repo)
+                merged.append((item, repo, is_trending))
     out, bases = [], set()
-    for item in items:
-        repo = str(item.get("id") or item.get("modelId") or "")
-        if "/" not in repo or (item.get("downloads") or 0) < d["hf_min_downloads"]:
+    for item, repo, is_trending in merged:
+        if "/" not in repo:
+            continue
+        if not is_trending and (item.get("downloads") or 0) < d["hf_min_downloads"]:
             continue
         tags = [str(t) for t in item.get("tags") or []]
         base = next((t.split(":")[-1] for t in tags if t.startswith("base_model:")), None) \
@@ -1912,9 +1944,13 @@ def hf_families(fetch, notes):
         m = _HF_PARAMS.search(repo.split("/")[1])
         if m and float(m[1]) * 0.45 > d["vram_budget_gb"]:     # too big even at 4 bits
             continue
+        quants, projector = hf_quants(item)
+        if quants is not None:     # files known: no request for what Ollama could not use
+            if not quants or (vision and not projector):
+                continue
         bases.add(base)
         out.append({"name": f"hf.co/{repo}", "caps": ["vision"] if vision else [], "sizes": [],
-                    "pulls": item.get("downloads"), "source": "huggingface"})
+                    "pulls": item.get("downloads"), "source": "huggingface", "quants": quants})
         if len(out) >= d["hf_search"]:
             break
     return out
@@ -2147,7 +2183,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
         if not wants_family(fam):
             continue
         if fam.get("source") == "huggingface":
-            names = d["hf_quants"]
+            names = fam.get("quants") or d["hf_quants"]
         else:
             tags = registry_tags(fam["name"], fetch)
             names = plausible_tags(tags) if tags is not None else probe_tags(fam["name"], fam.get("sizes") or (),
@@ -4065,6 +4101,29 @@ url: http://example.com/a#b
         return fetch(url)
     fams = hf_families(fetch_hf, [])
     assert [f["name"] for f in fams] == ["hf.co/a/vl-7B-GGUF", "hf.co/e/small-4B-GGUF"], fams
+    # Trending list too (a new model has few downloads); files checked first:
+    # a vision projector and a quantization Ollama can pull, else no download.
+    def sib(*names):
+        return [{"rfilename": n} for n in names]
+    hf_pop = [{"id": "p/old-4B-GGUF", "downloads": 5000, "tags": [],
+               "siblings": sib("old-4B-Q4_K_M.gguf", "mmproj-old-f16.gguf")},
+              {"id": "p/noproj-4B-GGUF", "downloads": 4000, "tags": [], "siblings": sib("noproj-4B-Q4_K_M.gguf")},
+              {"id": "p/q8only-4B-GGUF", "downloads": 3000, "tags": [],
+               "siblings": sib("q8only-4B-Q8_0.gguf", "mmproj-q8only.gguf")}]
+    hf_trend = [{"id": "t/new-8B-GGUF", "downloads": 40, "tags": [],
+                 "siblings": sib("new-8B-IQ4_XS.gguf", "new-8B-Q4_K_M.gguf", "mmproj-new-bf16.gguf")},
+                {"id": "p/old-4B-GGUF", "downloads": 5000, "tags": [], "siblings": []}]
+
+    def fetch_two(url):
+        if "sort=downloads" in url:
+            return 200, {}, json.dumps(hf_pop).encode()
+        if "sort=trendingScore" in url:
+            assert "expand%5B%5D=siblings" in url, url
+            return 200, {}, json.dumps(hf_trend).encode()
+        return 404, {}, b""
+    fams = hf_families(fetch_two, [])
+    assert [(f["name"], f["quants"]) for f in fams] == [
+        ("hf.co/p/old-4B-GGUF", ["Q4_K_M"]), ("hf.co/t/new-8B-GGUF", ["Q4_K_M", "IQ4_XS"])], fams
     sizes.update({"hf.co/a/vl-7B-GGUF:Q4_K_M": 4.5, "hf.co/e/small-4B-GGUF:IQ4_XS": 2.2})
     d["per_family"] = 3
     picked, seen, _n = discover({"ignored": {}, "intrinsic": {}, "results": {}}, "h1", "gemma4:12b",
