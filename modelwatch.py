@@ -482,7 +482,7 @@ def yaml_load(text):
 # Followed even when ollama.com discovery fails: general text + image models,
 # or families that recently were. A family missing from the registry is
 # simply skipped.
-DEFAULT_FAMILIES = ["gemma4", "gemma3", "qwen3.5", "qwen3-vl", "qwen2.5vl",
+DEFAULT_FAMILIES = ["gemma5", "gemma4", "gemma3", "qwen4", "qwen4-vl", "qwen3.5", "qwen3-vl", "qwen2.5vl",
                     "mistral-small3.2", "mistral-small3.1", "llama4", "llama3.2-vision",
                     "minicpm-v", "granite3.2-vision", "phi4-multimodal",
                     "glm4v", "glm-4.5v", "glm-4.1v", "internvl3.5", "internvl3", "kimi-vl",
