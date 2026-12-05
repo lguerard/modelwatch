@@ -2030,8 +2030,9 @@ def registry_tags(name, fetch=None):
 
 
 # nvfp4 / fp8: Blackwell/Hopper formats; mlx: Apple. No need to pull them to
-# find out they do not run on a consumer card.
-_QUANT_HEAVY = re.compile(r"(fp16|bf16|q8_0|q6_k|q5_|fp32|nvfp4|fp8|mlx|-text\b|-base\b)", re.I)
+# find out they do not run on a consumer card. "-cloud": runs on Ollama's
+# servers, not on your card.
+_QUANT_HEAVY = re.compile(r"(fp16|bf16|q8_0|q6_k|q5_|fp32|nvfp4|fp8|mlx|-text\b|-base\b|cloud)", re.I)
 
 
 def plausible_tags(tags):
@@ -4053,6 +4054,8 @@ url: http://example.com/a#b
     assert "gemma4:e4b" in models and "qwen3.5:4b" in models, models
     d["per_family"] = 1
     # Too new for this Ollama: skipped before pulling, the next one takes the slot.
+    # "-cloud" tags run on Ollama's servers: a tiny manifest, nothing to measure here.
+    assert plausible_tags(["20b-cloud", "1t-cloud", "cloud", "8b"]) == ["8b"]
     assert version_tuple("v0.40.13") == (0, 40, 13) and needs_newer("0.40.13", "0.40.10")
     assert not needs_newer("0.40.13", "0.41.0") and not needs_newer("0.40.13", None)
     assert required_ollama("model requires ollama version v0.40.13 or newer (current version is v0.40.10)") == "0.40.13"
