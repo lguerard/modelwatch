@@ -43,6 +43,9 @@ idle:
 discovery:
   vram_budget_gb: 9.5           # RTX 3080, 10 GB, shared with Frigate and Immich
   max_download_gb: 12
+  # Mixtures of experts (qwen4:35b-a3b...) half in RAM: 30 GB here, shared
+  # with Frigate and Immich. Also raise max_download_gb to ~25.
+  # offload_ram_gb: 12
   max_candidates: 20
   per_family: 3              # biggest fitting sizes tried per family
   min_pulls: 2000

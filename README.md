@@ -119,6 +119,12 @@ A run (the 1st of the month at 04:00 by default):
    Models that need a newer Ollama than yours are skipped before any
    download (the next ones take their place) and you are told to update;
    they are tried again once Ollama is updated.
+   With `offload_ram_gb` above 0, a **mixture of experts** (recognised by
+   its name: `35b-a3b`, `A3B`, `16x17b`) may go over the VRAM budget by
+   that much: Ollama keeps part of it in RAM, which only its few active
+   parameters make bearable. Raise `max_download_gb` too (a 35B in 4 bits
+   is ~20 GB), and mind `min_speed_ratio`: half on the CPU, such a model is
+   usually slower than one fully on the GPU.
 5. **Evaluates each candidate**: pull; check its capabilities
    (`required_capabilities`, e.g. vision); unload everything, load it alone
    with `num_ctx` and **measure** its share on the GPU (`/api/ps`) and the
@@ -182,6 +188,7 @@ discovery:
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
   vram_budget_gb: 9.5
   max_download_gb: 12
+  offload_ram_gb: 0          # RAM a mixture of experts (35b-a3b…) may spill into; 0 = never (see below)
   max_candidates: 20
   per_family: 3              # biggest fitting sizes tried per family
   required_capabilities: [completion, vision]   # [completion] for text-only apps

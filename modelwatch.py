@@ -526,6 +526,9 @@ DEFAULTS = {
         "extra_models": [],
         "vram_budget_gb": 9.5,
         "max_download_gb": 12,
+        # RAM a mixture-of-experts model (35b-a3b, 16x17b...) may spill into
+        # when it does not fit the VRAM budget; 0 = never.
+        "offload_ram_gb": 0,
         "max_candidates": 20,
         "per_family": 3,               # biggest fitting sizes tried per family
         "required_capabilities": ["completion", "vision"],
@@ -551,6 +554,7 @@ ENV_OVERRIDES = [
     ("FAMILIES", ("discovery", "families"), list), ("EXTRA_MODELS", ("discovery", "extra_models"), list),
     ("MIN_PULLS", ("discovery", "min_pulls"), float), ("VRAM_BUDGET_GB", ("discovery", "vram_budget_gb"), float),
     ("MAX_DOWNLOAD_GB", ("discovery", "max_download_gb"), float),
+    ("OFFLOAD_RAM_GB", ("discovery", "offload_ram_gb"), float),
     ("MAX_CANDIDATES", ("discovery", "max_candidates"), int),
     ("PER_FAMILY", ("discovery", "per_family"), int),
     ("REQUIRED_CAPABILITIES", ("discovery", "required_capabilities"), list),
@@ -701,6 +705,7 @@ def validate_config(cfg, base_dir):
                                 (("discovery", "search_page_count"), int, 1), (("discovery", "hf_search"), int, 0),
                                 (("discovery", "hf_min_downloads"), float, 0), (("discovery", "vram_budget_gb"), float, 0),
                                 (("discovery", "max_download_gb"), float, 0),
+                                (("discovery", "offload_ram_gb"), float, 0),
                                 (("discovery", "max_candidates"), int, 0), (("discovery", "per_family"), int, 1),
                                 (("decision", "min_improvement"), float, None),
                                 (("decision", "max_regression"), float, 0),
@@ -1944,7 +1949,7 @@ def hf_families(fetch, notes):
         if base in bases:          # the same model quantized by someone else
             continue
         m = _HF_PARAMS.search(repo.split("/")[1])
-        if m and float(m[1]) * 0.35 > d["vram_budget_gb"]:     # too big even at 3 bits
+        if m and float(m[1]) * 0.35 > d["vram_budget_gb"] + offload_gb(repo):     # too big even at 3 bits
             continue
         quants, projector = hf_quants(item)
         if quants is not None:     # files known: no request for what Ollama could not use
@@ -2115,14 +2120,29 @@ def model_requires(name, tag, fetch=None):
     return str(req) if req else None
 
 
-def fits_budget(size_bytes, ceiling_gb=None):
+_MOE = re.compile(r"(?<![a-z0-9])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b)(?![a-z])", re.I)
+
+
+def is_moe(name):
+    """Mixture of experts, from its name: "35b-a3b", "Qwen4-35B-A3B", "16x17b"."""
+    return bool(_MOE.search(name or ""))
+
+
+def offload_gb(model):
+    """RAM this model may spill into: only a mixture of experts, whose few
+    active parameters keep it usable half on the CPU."""
+    return float(CFG["discovery"]["offload_ram_gb"] or 0) if is_moe(model) else 0.0
+
+
+def fits_budget(size_bytes, ceiling_gb=None, model=""):
     """Does it fit? File size + context (~0.7 GB) under the budget, and under
-    the VRAM actually free as measured by previous runs."""
+    the VRAM actually free as measured by previous runs (plus offload_ram_gb
+    for a mixture of experts)."""
     d = CFG["discovery"]
-    gb = size_bytes / GIB
-    if ceiling_gb and gb * 1.05 + 0.7 > ceiling_gb:
+    gb, extra = size_bytes / GIB, offload_gb(model)
+    if ceiling_gb and gb * 1.05 + 0.7 > ceiling_gb + extra:
         return False
-    return gb <= d["vram_budget_gb"] - 1 and gb <= d["max_download_gb"]
+    return gb <= d["vram_budget_gb"] - 1 + extra and gb <= d["max_download_gb"]
 
 
 def size_rank(tag):
@@ -2147,7 +2167,7 @@ def note_vram_ceiling(state, fit):
 
 def skip_reason(state, case_hash, model, digest, size):
     """Why not (re)test this model; "previous" = already tested on other cases."""
-    if not fits_budget(size) or not fits_budget(size, state.get("vram_ceiling_gb")):
+    if not fits_budget(size, model=model) or not fits_budget(size, state.get("vram_ceiling_gb"), model):
         return "budget"
     key = f"{model}@{digest}"
     if state["ignored"].get(model) in (digest, "*"):
@@ -2194,7 +2214,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
         found = {}      # size -> best entry for that size
         exists, seen_before = False, len(seen)
         for tag in names:
-            if size_rank(tag) * 0.3 > d["vram_budget_gb"]:      # too big even at 2 bits: no request
+            if size_rank(tag) * 0.3 > d["vram_budget_gb"] + offload_gb(tag):   # too big even at 2 bits
                 continue
             model = f"{fam['name']}:{tag}"
             info = manifest_fn(fam["name"], tag)
@@ -2207,9 +2227,9 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                      "caps": fam.get("caps") or [], "tier": 0}
             if full_name(model) == full_name(incumbent):
                 continue
-            if not fits_budget(size):
+            if not fits_budget(size, model=model):
                 continue
-            if not fits_budget(size, state.get("vram_ceiling_gb")):
+            if not fits_budget(size, state.get("vram_ceiling_gb"), model):
                 seen.append(dict(entry, skip=_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))))
                 continue
             reason = skip_reason(state, case_hash, model, digest, size)
@@ -2813,6 +2833,22 @@ def measure_fit(model, digest=None, sleep=time.sleep):
     return fit
 
 
+def fit_reason(model, fit):
+    """Why the measured fit rules the model out, or None.
+
+    A mixture of experts may spill up to offload_ram_gb into RAM: Ollama then
+    takes only the VRAM that is free, so the VRAM budget does not apply.
+    """
+    spilled = fit["size_vram"] < fit["size"]
+    moe_ok = spilled and fit["size"] - fit["size_vram"] <= offload_gb(model) * GIB
+    if CFG["decision"]["require_full_gpu"] and spilled and not moe_ok:
+        return offload_reason(fit)
+    budget = CFG["discovery"]["vram_budget_gb"]
+    if fit["vram_gb"] > budget and not moe_ok:
+        return _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
+    return None
+
+
 def offload_reason(fit):
     """"89 % on the GPU (7.2 GB of 8.1 GB, 1.6 GB free)": both sizes come from
     Ollama; nvidia-smi's VRAM (context and buffers included) is not comparable."""
@@ -2862,11 +2898,9 @@ def evaluate_model(model, ctx, digest=None, size=None, download=False):
     _set_phase("vram", model)
     fit = measure_fit(model, res["digest"])
     res["fit"] = fit
-    if CFG["decision"]["require_full_gpu"] and fit["size_vram"] < fit["size"]:
-        return dict(res, intrinsic=True, reason=offload_reason(fit))
-    budget = CFG["discovery"]["vram_budget_gb"]
-    if fit["vram_gb"] > budget:
-        return dict(res, intrinsic=True, reason=_("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget)))
+    why = fit_reason(model, fit)
+    if why:
+        return dict(res, intrinsic=True, reason=why)
     _set_phase("speed", model)
     res["speed"] = measure_speed(model)
     for suite in suite_list():
@@ -4159,6 +4193,20 @@ url: http://example.com/a#b
     picked, _s, _n = discover(state, "h2", "gemma4:12b", fetch, man, limit=3)   # other cases
     assert [(c["model"], c["tier"]) for c in picked][-1] == ("qwen3.5:14b", 1), picked
     assert fits_budget(int(8.4 * GIB)) and not fits_budget(int(8.6 * GIB))
+    # Mixture of experts: may spill into RAM, only when offload_ram_gb allows it.
+    assert is_moe("qwen4:35b-a3b") and is_moe("hf.co/x/Qwen4-35B-A3B-GGUF") and is_moe("llama4:16x17b")
+    assert not is_moe("gemma4:12b") and not is_moe("qwen3.5:14b") and not is_moe("hf.co/x/llava-13b-GGUF")
+    assert not fits_budget(int(20 * GIB), model="qwen4:35b-a3b")
+    CFG["discovery"].update(offload_ram_gb=14, max_download_gb=25)
+    assert fits_budget(int(20 * GIB), model="qwen4:35b-a3b") and not fits_budget(int(20 * GIB), model="x:27b")
+    assert fits_budget(int(20 * GIB), 9.6, "qwen4:35b-a3b") and not fits_budget(int(25 * GIB), model="qwen4:35b-a3b")
+    half = {"size": int(21 * GIB), "size_vram": int(9 * GIB), "vram_gb": 9.6, "size_gb": 21.0, "gpu_pct": 42.9}
+    assert fit_reason("qwen4:35b-a3b", half) is None             # 12 GB in RAM <= 14
+    assert fit_reason("x:27b", half)                              # not a mixture of experts
+    assert fit_reason("qwen4:35b-a3b", dict(half, size_vram=int(5 * GIB)))     # 16 GB in RAM > 14
+    full = {"size": int(8 * GIB), "size_vram": int(8 * GIB), "vram_gb": 8.6, "size_gb": 8.0, "gpu_pct": 100}
+    assert fit_reason("gemma4:12b", full) is None and fit_reason("gemma4:12b", dict(full, vram_gb=9.8))
+    CFG["discovery"].update(offload_ram_gb=0, max_download_gb=12)
     assert manifest_url("hf.co/zai-org/GLM-4.1V-9B-GGUF", "Q4_K_M") == \
         f"{d['hf_registry']}/v2/zai-org/GLM-4.1V-9B-GGUF/manifests/Q4_K_M"
     assert manifest_url("gemma4", "12b") == f"{d['registry']}/v2/library/gemma4/manifests/12b"
