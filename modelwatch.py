@@ -144,7 +144,7 @@ def _strip_comment(text):
                     i += 2
                     continue
                 quote = None
-        elif c in "\"'" and (i == 0 or text[i - 1] in " \t[{,"):
+        elif c in "\"'" and (i == 0 or text[i - 1] in " \t[{,:"):
             quote = c
         elif c == "#" and (i == 0 or text[i - 1] in " \t"):
             return text[:i].rstrip()
@@ -483,14 +483,14 @@ def yaml_load(text):
 # Followed even when ollama.com discovery fails: general text + image models,
 # or families that recently were. A family missing from the registry is
 # simply skipped.
-DEFAULT_FAMILIES = ["gemma5", "gemma4", "gemma3", "qwen4", "qwen4-vl", "qwen3.5", "qwen3-vl", "qwen2.5vl",
-                    "mistral-small3.2", "mistral-small3.1", "llama4", "llama3.2-vision",
-                    "minicpm-v", "granite3.2-vision", "phi4-multimodal",
-                    "glm4v", "glm-4.5v", "glm-4.1v", "internvl3.5", "internvl3", "kimi-vl",
-                    "deepseek-vl2", "ministral-3", "qwen3.6",
+DEFAULT_FAMILIES = ["gemma5", "gemma4", "qwen4", "qwen4-vl", "qwen3.6", "qwen3.5", "qwen3-vl",
+                    "mistral-small3.2", "ministral-3", "llama4", "phi4-multimodal",
+                    "glm-4.5v", "glm-4.1v", "internvl3.5", "kimi-vl", "deepseek-vl2",
+                    "minicpm-v4.5", "granite3.3-vision", "aya-vision", "pixtral",
+                    "gemma3", "gemma3-qat", "qwen2.5vl", "mistral-small3.1", "llama3.2-vision",
+                    "minicpm-v", "granite3.2-vision", "internvl3", "glm4v", "nemotron-nano-vl",
                     "llava", "llava-llama3", "llava-phi3", "bakllava",
-                    "moondream", "minicpm-v4.5",
-                    "granite3.3-vision", "gemma3-qat", "paligemma2", "smolvlm", "olmocr", "nemotron-nano-vl"]
+                    "moondream", "paligemma2", "smolvlm", "olmocr"]
 
 DEFAULTS = {
     "schedule": "1 04:00",
@@ -520,16 +520,18 @@ DEFAULTS = {
         "hf_search": 60,
         "hf_api": "https://huggingface.co",
         "hf_min_downloads": 1000,
-        # In order of preference; 3 bits only when no 4-bit file fits.
-        "hf_quants": ["Q4_K_M", "UD-Q4_K_XL", "Q4_K_S", "IQ4_XS", "Q4_0",
-                      "UD-Q3_K_XL", "Q3_K_L", "Q3_K_M", "IQ3_M", "IQ3_XXS"],
+        # In order of preference; highest-precision quantization that fits is used.
+        "hf_quants": ["Q8_0", "UD-Q6_K_XL", "Q6_K", "UD-Q5_K_XL", "Q5_K_M", "Q5_K_S",
+                      "Q4_K_M", "UD-Q4_K_XL", "Q4_K_L", "Q4_K_S", "IQ4_NL", "IQ4_XS", "Q4_0",
+                      "UD-Q3_K_XL", "Q3_K_L", "Q3_K_M", "IQ3_M", "IQ3_S", "IQ3_XS", "IQ3_XXS", "UD-Q2_K_XL"],
         "extra_models": [],
         "vram_budget_gb": 9.5,
         "max_download_gb": 12,
         "max_candidates": 20,
         "per_family": 3,               # biggest fitting sizes tried per family
         "required_capabilities": ["completion", "vision"],
-        "size_tags": ["4b", "e4b", "7b", "8b", "9b", "11b", "12b", "13b", "14b", "15b", "24b", "27b", "32b"],
+        "size_tags": ["2b", "e2b", "3b", "4b", "e4b", "6b", "7b", "8b", "9b", "10b", "11b", "12b",
+                      "13b", "14b", "15b", "16b", "20b", "22b", "24b", "26b", "27b", "30b", "31b", "32b"],
         "tag_suffixes": ["", "-it-qat", "-qat", "-instruct", "-it-q4_K_M", "-q4_K_M"],
     },
     "suites": [],
@@ -682,6 +684,9 @@ def _check_command(cmd, where):
     return [str(c) for c in cmd]
 
 
+_BUSY_KEYS = {"exit_code", "status", "number_above", "matches", "json_field", "equals"}
+
+
 def validate_config(cfg, base_dir):
     """Coerce and check ``cfg`` in place; returns the warnings."""
     w = []
@@ -724,7 +729,7 @@ def validate_config(cfg, base_dir):
     if not isinstance(gm, dict) or gm.get("mode", "auto") not in ("auto", "docker", "local", "none"):
         raise ConfigError("ollama.gpu_memory.mode: auto, docker, local or none")
     gm.setdefault("mode", "auto")
-    if gm["mode"] == "docker":
+    if gm["mode"] == "docker" or gm.get("container") is not None:
         gm["container"] = _check_selector(gm.get("container"), "ollama.gpu_memory.container")
     d = cfg["discovery"]
     for key in ("families", "extra_models", "required_capabilities", "size_tags", "tag_suffixes", "hf_quants"):
@@ -752,8 +757,17 @@ def validate_config(cfg, base_dir):
                 p["command"] = _check_command(p.get("command"), f"{where}.command")
         elif not p.get("url"):
             raise ConfigError(f"{where}.url: required")
-        if p.get("busy_when") is not None and not isinstance(p["busy_when"], dict):
-            raise ConfigError(f"{where}.busy_when: expected a mapping")
+        bw = p.get("busy_when")
+        if bw is not None:
+            if not isinstance(bw, dict):
+                raise ConfigError(f"{where}.busy_when: expected a mapping")
+            unknown = set(bw) - _BUSY_KEYS
+            if unknown:
+                raise ConfigError(f"{where}.busy_when: unknown key(s) {', '.join(sorted(unknown))}")
+            if not any(k in bw for k in _BUSY_KEYS - {"equals"}):
+                raise ConfigError(f"{where}.busy_when: expected a condition (exit_code, status, number_above, matches or json_field)")
+            if "equals" in bw and "json_field" not in bw:
+                raise ConfigError(f"{where}.busy_when.equals: requires json_field")
     cfg["idle"]["probes"] = probes
     # suites
     suites = cfg["suites"] or []
@@ -946,6 +960,7 @@ MESSAGES = {
     "reverted.body": ("{old} stays ignored from now on.", "{old} est désormais ignoré."),
     "failed.title": ("Model switch to {model} failed ❌", "Échec du passage à {model} ❌"),
     "link.invalid": ("invalid, expired or already used link", "lien invalide, expiré ou déjà utilisé"),
+    "link.stale": ("model has changed since this notification", "le modèle a changé depuis cette notification"),
     "link.adopt": ("switching to {model}…", "passage à {model} lancé…"),
     "link.rollback": ("going back to {model}…", "retour à {model} lancé…"),
     "link.ignored": ("{model}: ignored", "{model} : ignoré"),
@@ -967,6 +982,7 @@ MESSAGES = {
     "why.error": ("error: {err}", "erreur : {err}"),
     "why.no_common": ("no task evaluated on both it and the current model",
                       "aucune tâche évaluée à la fois sur lui et sur le modèle en place"),
+    "why.failed_tasks": ("failed on {tasks}", "échec sur {tasks}"),
     "why.gain": ("gain {delta} pts, needs {min}", "gain {delta} pts, il en faut {min}"),
     "why.regress": ("drops on {tasks}", "recule sur {tasks}"),
     "why.slow": ("too slow ({tps} tok/s vs {inc})", "trop lent ({tps} tok/s contre {inc})"),
@@ -1122,7 +1138,9 @@ def http_req(url, headers=None, data=None, method=None, timeout=30):
     except urllib.error.HTTPError as exc:
         return exc.code, exc.headers, exc.read()
     except (urllib.error.URLError, OSError, ValueError) as exc:
-        return 0, {}, str(exc).encode()
+        timed_out = isinstance(exc, TimeoutError) or (
+            isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, TimeoutError))
+        return 0, ({"X-Timeout": "1"} if timed_out else {}), str(exc).encode()
 
 
 # --- signed links (same as updock) -----------------------------------------------------
@@ -1139,9 +1157,9 @@ def _secret():
     return CFG["secret"].encode()
 
 
-def make_token(action, model, extra=""):
+def make_token(action, model, extra="", ttl_days=TOKEN_TTL_DAYS):
     payload = json.dumps({"a": action, "m": model, "x": extra,
-                          "e": int(time.time()) + TOKEN_TTL_DAYS * 86400,
+                          "e": int(time.time() + max(0.0, float(ttl_days)) * 86400),
                           "n": secrets.token_hex(8)}, separators=(",", ":"))
     sig = hmac.new(_secret(), payload.encode(), hashlib.sha256).digest()
     return _b64(payload.encode()) + "." + _b64(sig)
@@ -1167,8 +1185,8 @@ def public_url():
     return CFG["ui"]["public_url"]
 
 
-def action_url(action, model, extra=""):
-    return f"{public_url()}/{action}/{make_token(action, model, extra)}"
+def action_url(action, model, extra="", ttl_days=TOKEN_TTL_DAYS):
+    return f"{public_url()}/{action}/{make_token(action, model, extra, ttl_days)}"
 
 
 # --- notifications (ntfy and/or webhook) -----------------------------------------------
@@ -1492,9 +1510,11 @@ def wait_healthy(sel, sleep=time.sleep):
         st = container_state(cid) if cid else {}
         health = (st.get("Health") or {}).get("Status")
         if st.get("Running") and health in (None, "healthy"):
+            started, pid = st.get("StartedAt"), st.get("Pid")
             sleep(CFG["adopt"]["settle_seconds"])
-            st = container_state(cid)
-            if st.get("Running") and (st.get("Health") or {}).get("Status") in (None, "healthy"):
+            st2 = container_state(cid)
+            if (st2.get("Running") and (st2.get("Health") or {}).get("Status") in (None, "healthy")
+                    and st2.get("StartedAt") == started and st2.get("Pid") == pid):
                 return True
         if st.get("Status") in ("exited", "dead"):
             return False
@@ -1591,8 +1611,8 @@ def local_models():
 
 
 def is_embed_model(name):
-    base = full_name(name).split(":")[0]
-    return "embed" in base or any(base == full_name(e).split(":")[0] for e in CFG["ollama"]["embed_models"])
+    base = split_ref(full_name(name))[0]
+    return "embed" in base or any(base == split_ref(full_name(e))[0] for e in CFG["ollama"]["embed_models"])
 
 
 def pull(model, progress=None):
@@ -1650,16 +1670,18 @@ def mark_pulled(model):
 
 
 def models_in_use(state):
-    """What must stay: the models your apps use and a pending recommendation."""
+    """What must stay: the models your apps use, any model currently evaluated, and a pending recommendation."""
     keep = {full_name(m) for keys in target_models().values() for m in keys.values() if m}
     keep |= {full_name(m) for m in (CFG["current_model"],) if m}
+    if _progress.get("active_model"):
+        keep.add(full_name(_progress["active_model"]))
     rec = state.get("recommendation") or {}
     if rec.get("status") == "pending" and rec.get("model"):
         keep.add(full_name(rec["model"]))
     return keep
 
 
-def cleanup_pulled():
+def cleanup_pulled(only=None):
     """Delete what modelwatch downloaded and no longer needs: left by a run
     that crashed, or a recommendation ignored or replaced since. Never a
     model it did not download itself, never one your apps use."""
@@ -1672,7 +1694,10 @@ def cleanup_pulled():
     except OllamaError:
         return []
     keep, done = models_in_use(state), []
+    targets = {full_name(m) for m in only} if only is not None else None
     for model in list(pulled):
+        if targets is not None and model not in targets:
+            continue
         if model in keep:
             continue
         if model not in installed:
@@ -1694,14 +1719,17 @@ def chat(model, messages, num_predict, schema=None, timeout=600, options=None):
 
 # --- is the GPU idle? ------------------------------------------------------------------
 
-def _get_path(obj, path):
+_MISSING = object()
+
+
+def _get_path(obj, path, default=None):
     for part in str(path).split("."):
         if isinstance(obj, dict) and part in obj:
             obj = obj[part]
         elif isinstance(obj, list) and part.isdigit() and int(part) < len(obj):
             obj = obj[int(part)]
         else:
-            return None
+            return default
     return obj
 
 
@@ -1710,6 +1738,9 @@ def busy_match(rule, code, text, http=False):
     ok = 200 <= code < 300 if http else code == 0
     if not rule:
         rule = {"json_field": "busy"} if http else {"exit_code": 0}
+    if any(k not in _BUSY_KEYS for k in rule) or not any(k in rule for k in _BUSY_KEYS - {"equals"}):
+        return False
+    check_ok = "status" not in rule and "exit_code" not in rule
     for key, want in rule.items():
         if key == "exit_code" and code != int(want):
             return False
@@ -1717,19 +1748,19 @@ def busy_match(rule, code, text, http=False):
             return False
         if key == "number_above":
             m = re.search(r"[-+]?\d+(?:\.\d+)?", text or "")
-            if not ok or not m or float(m[0]) <= float(want):
+            if (check_ok and not ok) or not m or float(m[0]) <= float(want):
                 return False
-        if key == "matches" and (not ok or not re.search(str(want), text or "")):
+        if key == "matches" and ((check_ok and not ok) or not re.search(str(want), text or "")):
             return False
         if key == "json_field":
-            if not ok:
+            if check_ok and not ok:
                 return False
             data = last_json(text)
-            val = _get_path(data, want) if isinstance(data, (dict, list)) else None
+            val = _get_path(data, want, _MISSING) if isinstance(data, (dict, list)) else _MISSING
             if "equals" in rule:
-                if val != rule["equals"]:
+                if val is _MISSING or val != rule["equals"]:
                     return False
-            elif not val:
+            elif val is _MISSING or not val:
                 return False
     return True
 
@@ -1881,12 +1912,25 @@ def _site_pages(fetch, notes):
 _HF_PARAMS = re.compile(r"(?<![a-z0-9])(\d+(?:\.\d+)?)b(?![a-z])", re.I)
 
 
-def _hf_list(fetch, notes, sort, limit):
-    """One Hugging Face model list (GGUF, the right pipeline), or []."""
+_HF_SKIP_PIPELINES = {
+    "feature-extraction", "sentence-similarity", "text-to-image", "text-to-video", "text-to-speech",
+    "automatic-speech-recognition", "audio-to-audio", "image-classification", "object-detection",
+    "zero-shot-classification", "text-classification", "token-classification", "fill-mask",
+}
+
+
+def _hf_repo_params(repo_name):
+    matches = [float(m) for m in _HF_PARAMS.findall(repo_name)]
+    return max(matches) if matches else None
+
+
+def _hf_list(fetch, notes, sort, limit, pipeline=None):
+    """One Hugging Face model list (GGUF, optional pipeline), or []."""
     d = CFG["discovery"]
-    pipeline = "image-text-to-text" if "vision" in d["required_capabilities"] else "text-generation"
-    url = (f"{d['hf_api']}/api/models?library=gguf&pipeline_tag={pipeline}&sort={sort}&direction=-1"
-           f"&limit={limit}&expand%5B%5D=downloads&expand%5B%5D=tags&expand%5B%5D=siblings")
+    q_pipe = f"&pipeline_tag={pipeline}" if pipeline else ""
+    url = (f"{d['hf_api']}/api/models?library=gguf{q_pipe}&sort={sort}&direction=-1"
+           f"&limit={limit}&expand%5B%5D=downloads&expand%5B%5D=tags&expand%5B%5D=siblings"
+           f"&expand%5B%5D=pipeline_tag")
     status, _h, body = fetch(url)
     if status != 200:
         notes.append(_("note.http", url=url, status=status or "—"))
@@ -1908,59 +1952,88 @@ def hf_quants(item):
     if not files:
         return None, None
     ggufs = [f.lower() for f in files if f.lower().endswith(".gguf")]
+    model_ggufs = [f for f in ggufs if "mmproj" not in f]
     quants = [q for q in CFG["discovery"]["hf_quants"]
-              if any(re.search(r"(?<![a-z0-9])" + re.escape(q.lower()) + r"(?![a-z0-9])", f) for f in ggufs)]
+              if any(re.search(r"(?<![a-z0-9])" + re.escape(q.lower()) + r"(?![a-z0-9]|_[a-z])", f)
+                     for f in model_ggufs)]
     return quants, any("mmproj" in f for f in ggufs)
 
 
 def hf_families(fetch, notes):
     """GGUF repositories on Hugging Face that Ollama can run: the most
     downloaded and the trending ones (new models have few downloads yet),
-    one per base model, with a vision projector when vision is required."""
+    up to 3 uploaders per base model, with a vision projector when vision is required."""
     d = CFG["discovery"]
     if not d["hf_search"]:
         return []
     vision = "vision" in d["required_capabilities"]
     n = int(d["hf_search"]) * 3
-    popular = _hf_list(fetch, notes, "downloads", n)
-    trending = _hf_list(fetch, notes, "trendingScore", n)
+    if vision:
+        specs = [("image-text-to-text", "downloads", False, False),
+                 ("image-text-to-text", "trendingScore", True, False),
+                 ("any-to-any", "downloads", False, False),
+                 ("any-to-any", "trendingScore", True, False),
+                 (None, "trendingScore", True, True)]
+    else:
+        specs = [("text-generation", "downloads", False, False),
+                 ("text-generation", "trendingScore", True, False),
+                 ("image-text-to-text", "downloads", False, False),
+                 ("image-text-to-text", "trendingScore", True, False),
+                 ("any-to-any", "downloads", False, False),
+                 ("any-to-any", "trendingScore", True, False)]
+    lists = []
+    for pipe, sort, is_trending, require_proj in specs:
+        items = _hf_list(fetch, notes, sort, n, pipe)
+        if not is_trending:
+            items = [i for i in items if (i.get("downloads") or 0) >= d["hf_min_downloads"]]
+        lists.append([(i, is_trending, require_proj) for i in items])
     merged, ids = [], set()
-    for pair in itertools.zip_longest(popular, trending):        # alternate the two lists
-        for item, is_trending in zip(pair, (False, True)):
-            repo = str((item or {}).get("id") or (item or {}).get("modelId") or "")
-            if item and repo not in ids:
+    for group in itertools.zip_longest(*lists):
+        for entry in group:
+            if not entry:
+                continue
+            item, is_trending, require_proj = entry
+            repo = str(item.get("id") or item.get("modelId") or "")
+            if repo and repo not in ids:
                 ids.add(repo)
-                merged.append((item, repo, is_trending))
-    out, bases = [], set()
-    for item, repo, is_trending in merged:
+                merged.append((item, repo, is_trending, require_proj))
+    min_bpp = min((_quant_min_gb_per_b(q) for q in d["hf_quants"]), default=0.35)
+    out, base_counts = [], {}
+    for item, repo, _is_trending, require_proj in merged:
         if "/" not in repo:
             continue
-        if not is_trending and (item.get("downloads") or 0) < d["hf_min_downloads"]:
+        pipe = str(item.get("pipeline_tag") or "").lower()
+        if pipe in _HF_SKIP_PIPELINES or "embed" in repo.lower() or "rerank" in repo.lower():
             continue
         tags = [str(t) for t in item.get("tags") or []]
         base = next((t.split(":")[-1] for t in tags if t.startswith("base_model:")), None) \
             or re.sub(r"[-_.]gguf$", "", repo.split("/")[1], flags=re.I)
         base = base.lower()
-        if base in bases:          # the same model quantized by someone else
+        if base_counts.get(base, 0) >= 3:
             continue
-        m = _HF_PARAMS.search(repo.split("/")[1])
-        if m and float(m[1]) * 0.35 > d["vram_budget_gb"]:     # too big even at 3 bits
+        params = _hf_repo_params(repo.split("/")[1])
+        if params and params * min_bpp > d["vram_budget_gb"]:
             continue
         quants, projector = hf_quants(item)
         if quants is not None:     # files known: no request for what Ollama could not use
             if not quants or (vision and not projector):
                 continue
-        bases.add(base)
-        out.append({"name": f"hf.co/{repo}", "caps": ["vision"] if vision else [], "sizes": [],
-                    "pulls": item.get("downloads"), "source": "huggingface", "quants": quants})
-        if len(out) >= d["hf_search"]:
+        elif require_proj:
+            continue
+        if require_proj and not projector:
+            continue
+        base_counts[base] = base_counts.get(base, 0) + 1
+        caps = ["vision"] if (vision or projector or pipe in ("image-text-to-text", "any-to-any")) else []
+        out.append({"name": f"hf.co/{repo}", "caps": caps, "sizes": [],
+                    "pulls": item.get("downloads"), "source": "huggingface", "quants": quants, "base": base})
+        if len(base_counts) >= d["hf_search"]:
             break
     return out
 
 
 def discover_families(fetch=None):
     """[{name, caps, sizes, rank, source}]: curated families first, then the
-    ollama.com pages, most pulled first.
+    ollama.com pages (newest and popular interleaved), then Hugging Face.
 
     Curated families are proven general models: they come before the site's
     novelties, many of which are experimental repositories.
@@ -1970,9 +2043,10 @@ def discover_families(fetch=None):
     families, notes = {}, []
     for i, name in enumerate(d["families"]):
         families[name] = {"name": name, "caps": [], "sizes": [], "pulls": None, "rank": i, "source": "curated"}
-    site = {}
+    site, newest_order, popular_items = {}, [], []
     for url, pos0, found in _site_pages(fetch, notes):
         cat = _page_category(url)
+        is_newest = "o=newest" in url or "sort=newest" in url
         for pos, item in enumerate(found, pos0):
             caps = item["caps"]
             if cat and cat not in caps:          # the page is filtered on this capability
@@ -1981,24 +2055,44 @@ def discover_families(fetch=None):
             if prev:
                 prev["sizes"] = prev["sizes"] or item["sizes"]
                 prev["pulls"] = prev["pulls"] or item.get("pulls")
-                continue
-            site[item["name"]] = dict(item, caps=caps, pos=pos, source="ollama.com")
+                for c in caps:
+                    if c not in prev["caps"]:
+                        prev["caps"].append(c)
+            else:
+                site[item["name"]] = dict(item, caps=caps, pos=pos, source="ollama.com")
+            if is_newest and item["name"] not in newest_order:
+                newest_order.append(item["name"])
+            elif not is_newest and item["name"] not in popular_items:
+                popular_items.append(item["name"])
     for name, item in site.items():
         if name in families:
             families[name]["sizes"] = families[name]["sizes"] or item["sizes"]
             families[name]["pulls"] = item.get("pulls")
+            if not families[name]["caps"] and item["caps"]:
+                families[name]["caps"] = list(item["caps"])
             continue
         if item.get("pulls") is not None and item["pulls"] < d["min_pulls"]:
             notes.append(_("note.pulls", name=name, pulls=item["pulls"], min=int(d["min_pulls"])))
             continue
         families[name] = item
-    ordered = sorted((f for f in families.values() if f["source"] != "curated"),
-                     key=lambda f: (-(f.get("pulls") or 0), f.get("pos", 0)))
+    pop_names = sorted((n for n in popular_items if n in families and families[n]["source"] != "curated"),
+                       key=lambda n: (-(families[n].get("pulls") or 0), families[n].get("pos", 0)))
+    new_names = [n for n in newest_order if n in families and families[n]["source"] != "curated"]
+    ordered, seen_ord = [], set()
+    for pair in itertools.zip_longest(pop_names, new_names):
+        for n in pair:
+            if n and n not in seen_ord:
+                seen_ord.add(n)
+                ordered.append(families[n])
+    for fam in families.values():
+        if fam["source"] != "curated" and fam["name"] not in seen_ord:
+            ordered.append(fam)
+    base_rank = max(100, len(d["families"]))
     for i, fam in enumerate(ordered):
-        fam["rank"] = 100 + 2 * i
-    # Interleaved with ollama.com, each by its own popularity.
+        fam["rank"] = base_rank + 2 * i
+    # Interleaved with ollama.com, each by its own rank.
     for i, fam in enumerate(hf_families(fetch, notes)):
-        families.setdefault(fam["name"], dict(fam, rank=101 + 2 * i))
+        families.setdefault(fam["name"], dict(fam, rank=base_rank + 1 + 2 * i))
     return list(families.values()), notes
 
 
@@ -2011,44 +2105,100 @@ def wants_family(fam):
     return not caps or all(c in caps for c in need)
 
 
-def registry_tags(name, fetch=None):
-    """Tags of a family: registry, else the ollama.com page, else None."""
+def _registry_tags_status(name, fetch=None):
+    """(tags_or_None, explicitly_absent_bool)."""
     fetch = fetch or (lambda url: http_req(url, timeout=20))
     d = CFG["discovery"]
-    status, _h, body = fetch(f"{d['registry']}/v2/library/{name}/tags/list")
-    if status == 200:
+    st1, _h, body1 = fetch(f"{d['registry']}/v2/library/{name}/tags/list")
+    if st1 == 200:
         try:
-            tags = json.loads(body).get("tags") or []
+            tags = json.loads(body1).get("tags") or []
             if tags:
-                return tags
+                return tags, False
         except ValueError:
             pass
-    status, _h, body = fetch(f"{d['site']}/library/{name}/tags")
-    if status == 200:
-        tags = parse_tags_html(body.decode(errors="replace"), name)
+    st2, _h, body2 = fetch(f"{d['site']}/library/{name}/tags")
+    if st2 == 200:
+        tags = parse_tags_html(body2.decode(errors="replace"), name)
         if tags:
-            return tags
-    return None
+            return tags, False
+    return None, (st1 == 404 and st2 == 404)
+
+
+def registry_tags(name, fetch=None):
+    """Tags of a family: registry, else the ollama.com page, else None."""
+    return _registry_tags_status(name, fetch)[0]
 
 
 # nvfp4 / fp8: Blackwell/Hopper formats; mlx: Apple. No need to pull them to
 # find out they do not run on a consumer card. "-cloud": runs on Ollama's
 # servers, not on your card.
-_QUANT_HEAVY = re.compile(r"(fp16|bf16|q8_0|q6_k|q5_|fp32|nvfp4|fp8|mlx|-text\b|-base\b|cloud)", re.I)
+_TAG_UNSUPPORTED = re.compile(r"(nvfp4|fp8|mlx|fp32|-text\b|-base\b|(?:^|[-_])cloud\b)", re.I)
 
 
-def plausible_tags(tags):
-    """Tags worth measuring: normal sizes and qat/instruct variants, without
-    the heavy quantizations (fp16, q8_0...) that would not fit anyway."""
-    keep = [t for t in tags if t != "latest" and not _QUANT_HEAVY.search(t)
-            and re.match(r"^(e?\d+(\.\d+)?b|\d+x\d+b)", t)]
-    return keep[:80]
+def _quant_min_gb_per_b(tag):
+    t = tag.lower()
+    if "fp16" in t or "bf16" in t:
+        return 1.8
+    if re.search(r"(?<![a-z0-9])q8", t):
+        return 0.95
+    if re.search(r"(?<![a-z0-9])(ud-)?q6", t):
+        return 0.72
+    if re.search(r"(?<![a-z0-9])(ud-)?q5", t):
+        return 0.60
+    if re.search(r"(?<![a-z0-9])(ud-|i)?q4", t):
+        return 0.45
+    if re.search(r"(?<![a-z0-9])(ud-|i)?q3", t):
+        return 0.33
+    if re.search(r"(?<![a-z0-9])(ud-|i)?q2", t):
+        return 0.22
+    return 0.30
+
+
+def is_moe_tag(tag):
+    return bool(re.match(r"^\d+x\d+(?:\.\d+)?b", tag, re.I))
+
+
+def size_rank(tag):
+    t = tag.lower()
+    m = re.match(r"^(\d+)x(\d+(?:\.\d+)?)b", t)
+    if m:
+        return float(m[1]) * float(m[2])
+    m = re.match(r"^[ea]?(\d+(?:\.\d+)?)b", t)
+    if m:
+        return float(m[1])
+    m = re.match(r"^(\d+(?:\.\d+)?)m(?:$|[-_])", t)
+    if m:
+        return float(m[1]) / 1000.0
+    return 0.0
+
+
+def size_bucket(tag):
+    t = tag.lower()
+    r = size_rank(t)
+    if r == 0.0:
+        return (0.0, t)
+    if is_moe_tag(t):
+        return (r, "moe")
+    m = re.match(r"^([ea])\d", t)
+    return (r, m[1] if m else "")
+
+
+def plausible_tags(tags, budget_gb=None):
+    """Tags worth measuring: normal sizes and quantizations that can plausibly fit the budget."""
+    budget_gb = CFG["discovery"]["vram_budget_gb"] if budget_gb is None else budget_gb
+    valid = [t for t in tags if not _TAG_UNSUPPORTED.search(t)]
+    keep = [t for t in valid if t != "latest"
+            and re.match(r"^(?:[ea]?\d+(?:\.\d+)?[bm]|\d+x\d+(?:\.\d+)?b)(?:$|[-_])", t, re.I)
+            and (is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= budget_gb)]
+    return (keep or valid)[:80]
 
 
 def probe_tags(name, sizes, manifest_fn):
     """Existing tags guessed from the sizes when the tag list is unknown: the
     bare size first, its variants only if it exists."""
-    sizes = [s for s in sizes if re.fullmatch(r"e?\d+(\.\d+)?b|\d+x\d+b", s)] or CFG["discovery"]["size_tags"]
+    sizes = [s for s in sizes if re.fullmatch(r"[ea]?\d+(?:\.\d+)?[bm]|\d+x\d+(?:\.\d+)?b", s, re.I)] \
+        or CFG["discovery"]["size_tags"]
     for size in sizes:
         if not manifest_fn(name, size):
             continue
@@ -2072,8 +2222,8 @@ def split_ref(ref):
     return name, tag or "latest"
 
 
-def manifest(name, tag, fetch=None):
-    """(digest, size in bytes) of a tag according to the registry, or None."""
+def manifest_detail(name, tag, fetch=None):
+    """(digest, size in bytes, config_digest) of a tag according to the registry, or None."""
     fetch = fetch or (lambda url: http_req(url, {"Accept": "application/vnd.docker.distribution.manifest.v2+json"},
                                            timeout=20))
     status, headers, body = fetch(manifest_url(name, tag))
@@ -2088,21 +2238,30 @@ def manifest(name, tag, fetch=None):
         return None
     digest = (headers.get("Docker-Content-Digest") if hasattr(headers, "get") else None) \
         or hashlib.sha256(body).hexdigest()
-    return norm_digest(digest), size
+    cfg_digest = (data.get("config") or {}).get("digest")
+    return norm_digest(digest), size, cfg_digest
 
 
-def model_requires(name, tag, fetch=None):
+def manifest(name, tag, fetch=None):
+    """(digest, size in bytes) of a tag according to the registry, or None."""
+    res = manifest_detail(name, tag, fetch)
+    return (res[0], res[1]) if res else None
+
+
+def model_requires(name, tag, fetch=None, config_digest=None):
     """Minimum Ollama version the model's config asks for ("requires"), or None."""
     fetch = fetch or (lambda url: http_req(url, {"Accept": "application/vnd.docker.distribution.manifest.v2+json"},
                                            timeout=20))
     url = manifest_url(name, tag)
-    status, _h, body = fetch(url)
-    if status != 200:
-        return None
-    try:
-        digest = (json.loads(body).get("config") or {}).get("digest")
-    except (ValueError, AttributeError):
-        return None
+    digest = config_digest
+    if not digest:
+        status, _h, body = fetch(url)
+        if status != 200:
+            return None
+        try:
+            digest = (json.loads(body).get("config") or {}).get("digest")
+        except (ValueError, AttributeError):
+            return None
     if not digest:
         return None
     status, _h, body = fetch(url.rsplit("/manifests/", 1)[0] + f"/blobs/{digest}")
@@ -2115,19 +2274,20 @@ def model_requires(name, tag, fetch=None):
     return str(req) if req else None
 
 
+def _vram_headroom_gb():
+    ctx_gb = max(0.7, 0.7 * CFG["ollama"]["num_ctx"] / 8192)
+    return ctx_gb, max(1.0, ctx_gb + 0.3)
+
+
 def fits_budget(size_bytes, ceiling_gb=None):
-    """Does it fit? File size + context (~0.7 GB) under the budget, and under
+    """Does it fit? File size + context under the budget, and under
     the VRAM actually free as measured by previous runs."""
     d = CFG["discovery"]
+    ctx_gb, headroom = _vram_headroom_gb()
     gb = size_bytes / GIB
-    if ceiling_gb and gb * 1.05 + 0.7 > ceiling_gb:
+    if ceiling_gb and gb * 1.05 + ctx_gb > ceiling_gb:
         return False
-    return gb <= d["vram_budget_gb"] - 1 and gb <= d["max_download_gb"]
-
-
-def size_rank(tag):
-    m = re.match(r"e?(\d+(?:\.\d+)?)b", tag)
-    return float(m[1]) if m else 0.0
+    return gb <= d["vram_budget_gb"] - headroom and gb <= d["max_download_gb"]
 
 
 def note_vram_ceiling(state, fit):
@@ -2135,36 +2295,66 @@ def note_vram_ceiling(state, fit):
     offloaded model gives the limit, a model that fits raises it if needed."""
     if not fit or not fit.get("size"):
         return
+    if fit["size_vram"] >= fit["size"] and fit.get("vram_gb"):
+        state["vram_max_fit_gb"] = max(state.get("vram_max_fit_gb") or 0, fit["vram_gb"])
     if fit.get("free_gb"):             # measured directly: card empty of Ollama models
         state["vram_ceiling_gb"] = fit["free_gb"]
         return
     ceiling = state.get("vram_ceiling_gb")
     if fit["size_vram"] < fit["size"]:
-        state["vram_ceiling_gb"] = fit["vram_gb"]
+        state["vram_ceiling_gb"] = max(fit["vram_gb"], state.get("vram_max_fit_gb") or 0)
     elif ceiling and fit["vram_gb"] > ceiling:
         state["vram_ceiling_gb"] = fit["vram_gb"]
+
+
+def intrinsic_skip_reason(entry, state):
+    """Re-evaluate a cached intrinsic rejection against current config; None if it should be retried."""
+    if not isinstance(entry, dict):
+        return None
+    kind = entry.get("kind")
+    if kind == "capability" and "capabilities" in entry:
+        return capability_reason(entry["capabilities"])
+    if kind == "vram" and isinstance(entry.get("fit"), dict):
+        fit = entry["fit"]
+        if entry.get("num_ctx") and CFG["ollama"]["num_ctx"] < entry["num_ctx"]:
+            return None
+        if CFG["decision"]["require_full_gpu"] and fit.get("size_vram", 0) < fit.get("size", 0):
+            ceiling = state.get("vram_ceiling_gb")
+            if ceiling and fit.get("free_gb") and ceiling > fit["free_gb"] + 0.5:
+                return None
+            return offload_reason(fit)
+        budget = CFG["discovery"]["vram_budget_gb"]
+        if fit.get("vram_gb", 0) > budget:
+            return _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
+        return None
+    return entry.get("reason")
 
 
 def skip_reason(state, case_hash, model, digest, size):
     """Why not (re)test this model; "previous" = already tested on other cases."""
     if not fits_budget(size) or not fits_budget(size, state.get("vram_ceiling_gb")):
         return "budget"
-    key = f"{model}@{digest}"
-    if state["ignored"].get(model) in (digest, "*"):
+    mfull = full_name(model)
+    keys = (f"{mfull}@{digest}", f"{model}@{digest}")
+    if state["ignored"].get(mfull) in (digest, "*") or state["ignored"].get(model) in (digest, "*"):
         return _("skip.ignored")
-    need = (state.get("needs_ollama") or {}).get(key)
     have = state.get("ollama_version")
-    if need and (needs_newer(need, have) or not have):
-        return _("skip.ollama", need=need, have=have or "?")
-    if key in state["intrinsic"]:
-        return state["intrinsic"][key]["reason"]
-    prev = state["results"].get(key)
-    if prev and prev.get("case_hash") == case_hash:
+    for k in keys:
+        need = (state.get("needs_ollama") or {}).get(k)
+        if need and (needs_newer(need, have) or not have):
+            return _("skip.ollama", need=need, have=have or "?")
+    for k in keys:
+        if k in state["intrinsic"]:
+            why = intrinsic_skip_reason(state["intrinsic"][k], state)
+            if why:
+                return why
+    prev = next((state["results"][k] for k in keys if state["results"].get(k)), None)
+    if prev and prev.get("case_hash") == case_hash and prev.get("suites"):
         return _("skip.done")
-    return "previous" if prev else None
+    return "previous" if (prev and prev.get("suites")) else None
 
 
-def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=None, extras=None):
+def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=None, extras=None, installed=None):
     """This run's candidates, and what was seen on the way.
 
     Per family: the biggest tag that fits the budget (real size from the
@@ -2174,30 +2364,58 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
     """
     d = CFG["discovery"]
     limit = d["max_candidates"] if limit is None else limit
-    manifest_fn = manifest_fn or (lambda n, t: manifest(n, t))
+    if installed is None:
+        installed = state.get("_installed") or {}
+    installed = {norm_digest(d_val): n for d_val, n in installed.items() if d_val}
+    man_cache, cfg_digests = {}, {}
+
+    def get_manifest(name, tag):
+        k = (name, tag)
+        if k not in man_cache:
+            if manifest_fn:
+                res = manifest_fn(name, tag)
+                man_cache[k] = (res[0], res[1]) if res else None
+            else:
+                res = manifest_detail(name, tag, fetch)
+                man_cache[k] = (res[0], res[1]) if res else None
+                if res and res[2]:
+                    cfg_digests[k] = res[2]
+        return man_cache[k]
+
     families, notes = discover_families(fetch)
-    inc_family = full_name(incumbent).split(":")[0]
+    inc_family = split_ref(full_name(incumbent))[0]
     if inc_family not in {f["name"] for f in families}:
         families.append({"name": inc_family, "caps": [], "sizes": [], "rank": 400, "source": "current family"})
-    seen, picked = [], []
+    seen, picked, hf_bases_covered = [], [], set()
+    _ctx_gb, headroom = _vram_headroom_gb()
     for fam in sorted(families, key=lambda f: (f["name"] != inc_family, f["rank"])):
         if len({c["family"] for c in picked}) >= 3 * limit:  # enough different models to choose from
             break
         if not wants_family(fam):
             continue
         if fam.get("source") == "huggingface":
+            if fam.get("base") and fam["base"] in hf_bases_covered:
+                continue
             names = fam.get("quants") or d["hf_quants"]
         else:
-            tags = registry_tags(fam["name"], fetch)
-            names = plausible_tags(tags) if tags is not None else probe_tags(fam["name"], fam.get("sizes") or (),
-                                                                              manifest_fn)
-        found = {}      # size -> best entry for that size
+            tags, absent = _registry_tags_status(fam["name"], fetch)
+            if tags is not None:
+                names = plausible_tags(tags)
+            elif absent and not fam.get("sizes") and not get_manifest(fam["name"], "latest"):
+                names = []
+            else:
+                names = probe_tags(fam["name"], fam.get("sizes") or (), get_manifest)
+        found = {}      # size_bucket -> best entry for that size
         exists, seen_before = False, len(seen)
+        hf_params = _hf_repo_params(fam["name"].split("/")[-1]) if fam.get("source") == "huggingface" else None
         for tag in names:
-            if size_rank(tag) * 0.3 > d["vram_budget_gb"]:      # too big even at 2 bits: no request
+            if fam.get("source") == "huggingface":
+                if hf_params and hf_params * _quant_min_gb_per_b(tag) > d["vram_budget_gb"]:
+                    continue
+            elif not is_moe_tag(tag) and size_rank(tag) * _quant_min_gb_per_b(tag) > d["vram_budget_gb"]:
                 continue
             model = f"{fam['name']}:{tag}"
-            info = manifest_fn(fam["name"], tag)
+            info = get_manifest(fam["name"], tag)
             if not info:
                 continue
             exists = True
@@ -2206,6 +2424,14 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                      "rank": -1 if fam["name"] == inc_family else fam["rank"], "source": fam["source"],
                      "caps": fam.get("caps") or [], "tier": 0}
             if full_name(model) == full_name(incumbent):
+                continue
+            nd = norm_digest(digest)
+            if nd in installed and full_name(installed[nd]) != full_name(model):
+                seen.append(dict(entry, skip=_("skip.same", other=installed[nd])))
+                if fam.get("source") == "huggingface":
+                    if fam.get("base"):
+                        hf_bases_covered.add(fam["base"])
+                    break
                 continue
             if not fits_budget(size):
                 continue
@@ -2217,31 +2443,50 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                 entry["tier"] = 1   # evaluated before, on other cases: only if there is room left
             elif reason:
                 seen.append(dict(entry, skip=reason))
+                if fam.get("source") == "huggingface":
+                    ikind = ((state.get("intrinsic") or {}).get(f"{full_name(model)}@{digest}")
+                             or (state.get("intrinsic") or {}).get(f"{model}@{digest}") or {}).get("kind")
+                    if ikind != "vram":
+                        if fam.get("base"):
+                            hf_bases_covered.add(fam["base"])
+                        break
                 continue
-            key = size_rank(tag)
-            if key not in found or size > found[key]["size"]:
-                found[key] = entry
+            bkey = size_bucket(tag)
+            if bkey not in found or size > found[bkey]["size"]:
+                found[bkey] = entry
             if fam.get("source") == "huggingface":
+                if fam.get("base"):
+                    hf_bases_covered.add(fam["base"])
                 break                     # quantizations in order of preference
         for nth, key in enumerate(sorted(found, reverse=True)[:d["per_family"]]):
             picked.append(dict(found[key], nth=nth))
         if not found and len(seen) == seen_before:     # say why the family gave nothing
-            why = _("skip.no_fit", gb=fmt(d["vram_budget_gb"] - 1)) if exists else _("skip.no_tag")
+            why = (_("skip.no_fit", gb=fmt(min(d["vram_budget_gb"] - headroom, d["max_download_gb"])))
+                   if exists else _("skip.no_tag"))
             seen.append({"model": fam["name"], "family": fam["name"], "source": fam["source"], "skip": why})
     # Asked for explicitly (discovery.extra_models): before the families.
     for ref in extras if extras is not None else d["extra_models"]:
         name, tag = split_ref(ref)
         model = f"{name}:{tag}"
-        info = manifest_fn(name, tag)
+        info = get_manifest(name, tag)
         if not info:
             notes.append(_("note.not_found", model=model))
             continue
         digest, size = info
         entry = {"model": model, "family": name, "digest": digest, "size": size, "rank": -0.5,
                  "source": "extra_models", "caps": [], "tier": 0}
+        if full_name(model) == full_name(incumbent):
+            continue
+        nd = norm_digest(digest)
+        if nd in installed and full_name(installed[nd]) != full_name(model):
+            seen.append(dict(entry, skip=_("skip.same", other=installed[nd])))
+            continue
         skip = skip_reason(state, case_hash, model, digest, size)
         if skip == "budget":
-            seen.append(dict(entry, skip=_("skip.too_big", gb=fmt(size / GIB))))
+            msg = (_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))
+                   if fits_budget(size) and state.get("vram_ceiling_gb")
+                   else _("skip.too_big", gb=fmt(size / GIB)))
+            seen.append(dict(entry, skip=msg))
         elif skip == "previous":
             entry["tier"] = 1
             picked.append(entry)
@@ -2252,15 +2497,21 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
     # Different models first: every family's biggest size before second sizes.
     picked.sort(key=lambda c: (c["tier"], c.get("nth", 0), c["rank"], -c["size"]))
     # Too new for this Ollama: known before pulling, the next ones take the slot.
-    have, out = state.get("ollama_version"), []
+    have, out, picked_digests = state.get("ollama_version"), [], {}
     for cand in picked:
         if len(out) >= limit:
             break
+        nd = norm_digest(cand.get("digest"))
+        if nd and nd in picked_digests:
+            seen.append(dict(cand, skip=_("skip.same", other=picked_digests[nd])))
+            continue
         name, tag = split_ref(cand["model"])
-        need = model_requires(name, tag, fetch) if have else None
+        need = model_requires(name, tag, fetch, cfg_digests.get((name, tag))) if have else None
         if need and needs_newer(need, have):
             seen.append(dict(cand, skip=_("skip.ollama", need=need, have=have), need_ollama=need))
             continue
+        if nd:
+            picked_digests[nd] = cand["model"]
         out.append(cand)
     return out, seen, notes
 
@@ -2272,37 +2523,63 @@ def fold(text):
     text = unicodedata.normalize("NFKD", str(text if text is not None else "").lower()
                                  .replace("œ", "oe").replace("æ", "ae").replace("ß", "ss"))
     text = "".join(c for c in text if not unicodedata.combining(c))
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
+    return " ".join("".join(c if c.isalnum() else " " for c in text).split())
+
+
+def _raw_empty_equal(a, b):
+    sa = str(a if a is not None else "").strip()
+    sb = str(b if b is not None else "").strip()
+    return 1.0 if sa == sb else 0.0
 
 
 def similarity(a, b):
-    a, b = fold(a), fold(b)
-    if not a and not b:
-        return 1.0
-    return difflib.SequenceMatcher(None, a, b, autojunk=False).ratio()
+    fa, fb = fold(a), fold(b)
+    if not fa and not fb:
+        return _raw_empty_equal(a, b)
+    return difflib.SequenceMatcher(None, fa, fb, autojunk=False).ratio()
 
 
 def text_similarity(a, b, max_words=1500):
     """Similarity of two long texts, word by word (fast even on a full page)."""
     wa, wb = fold(a).split()[:max_words], fold(b).split()[:max_words]
     if not wa and not wb:
-        return 1.0
+        return _raw_empty_equal(a, b)
     return difflib.SequenceMatcher(None, wa, wb, autojunk=False).ratio()
 
 
 def parse_json_reply(text):
     """The JSON object of a model reply (code fences and chatter around it are ignored)."""
     text = (text or "").strip()
-    m = re.search(r"```(?:json)?\s*([\s\S]*?)```", text)
-    if m:
-        text = m[1].strip()
-    start, end = text.find("{"), text.rfind("}")
-    if start == -1 or end <= start:
-        return None
-    try:
-        return json.loads(text[start:end + 1])
-    except ValueError:
-        return None
+    decoder = json.JSONDecoder()
+    json_fences = re.findall(r"```json\s*([\s\S]*?)```", text, flags=re.I)
+    other_fences = [m[1] for m in re.findall(r"```([a-z0-9_-]*)\s*([\s\S]*?)```", text, flags=re.I)
+                    if m[0].lower() != "json"]
+    for cand in json_fences + other_fences + [text]:
+        idx = 0
+        while True:
+            pos = cand.find("{", idx)
+            if pos == -1:
+                break
+            try:
+                obj, _end = decoder.raw_decode(cand, pos)
+                if isinstance(obj, dict):
+                    return obj
+            except ValueError:
+                pass
+            idx = pos + 1
+    return None
+
+
+_NUM_RE = re.compile(
+    r"[-+]?(?:"
+    r"\d{1,3}(?: \d{3})+(?:[.,]\d+)?(?!\d)"
+    r"|[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?(?!\d)"
+    r"|0(?:,\d{3}){2,}(?:\.\d+)?(?!\d)"
+    r"|\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?(?!\d)"
+    r"|\d{1,3}\.\d{3},\d+(?!\d)"
+    r"|\d+(?:[.,]\d+)?"
+    r")"
+)
 
 
 def parse_number(value):
@@ -2311,9 +2588,22 @@ def parse_number(value):
         return None
     if isinstance(value, (int, float)):
         return float(value)
-    text = str(value).replace("\u202f", "").replace("\xa0", "")
-    m = re.search(r"[-+]?\d+(?:[.,]\d+)?", text)
-    return float(m[0].replace(",", ".")) if m else None
+    text = str(value).replace("\u202f", " ").replace("\xa0", " ")
+    m = _NUM_RE.search(text)
+    if not m:
+        return None
+    tok = m[0].replace(" ", "")
+    if "," in tok and "." in tok:
+        tok = tok.replace(".", "").replace(",", ".") if tok.rfind(",") > tok.rfind(".") else tok.replace(",", "")
+    elif tok.count(",") > 1:
+        tok = tok.replace(",", "")
+    elif tok.count(".") > 1:
+        tok = tok.replace(".", "")
+    elif re.fullmatch(r"[-+]?[1-9]\d{0,2},\d{3}", tok):
+        tok = tok.replace(",", "")
+    else:
+        tok = tok.replace(",", ".")
+    return float(tok)
 
 
 def _listify(x):
@@ -2331,9 +2621,15 @@ def match_value(kind, got, params):
     expect = params.get("expect")
     if kind == "exact":
         if params.get("normalize", True):
-            ok = any(fold(got) == fold(e) for e in _listify(expect))
+            fg = fold(got)
+            if fg:
+                ok = any(fg == fold(e) for e in _listify(expect))
+            else:
+                sg = str(got if got is not None else "").strip()
+                ok = any(not fold(e) and sg == str(e if e is not None else "").strip() for e in _listify(expect))
         else:
-            ok = any(str(got).strip() == str(e).strip() for e in _listify(expect))
+            sg = str(got if got is not None else "").strip()
+            ok = any(sg == str(e if e is not None else "").strip() for e in _listify(expect))
         return (1.0, "") if ok else (0.0, f"got {_short(got)!s}")
     if kind == "contains":
         items = _listify(expect)
@@ -2390,8 +2686,12 @@ def score_json_fields(obj, params):
         spec = spec if isinstance(spec, dict) and "expect" in spec else {"expect": spec}
         weight = float(spec.get("weight", 1))
         kind = spec.get("match") or _default_matcher(spec["expect"])
-        value = _get_path(obj, path)
-        if value is None:
+        value = _get_path(obj, path, _MISSING)
+        if value is _MISSING:
+            frac, note = 0.0, "missing"
+        elif spec["expect"] is None:
+            frac, note = (1.0, "") if value is None else (0.0, f"got {_short(value)}")
+        elif value is None:
             frac, note = 0.0, "missing"
         else:
             frac, note = match_value(kind, value, spec)
@@ -2415,8 +2715,8 @@ def score_reply(text, scorer):
     value = text
     if scorer.get("field"):       # score one field of a JSON reply with a plain scorer
         obj = parse_json_reply(text)
-        value = _get_path(obj, scorer["field"]) if obj is not None else None
-        if value is None:
+        value = _get_path(obj, scorer["field"], _MISSING) if obj is not None else _MISSING
+        if value is _MISSING or (value is None and scorer.get("expect") is not None):
             return 0.0, [f"{scorer['field']}: missing"], obj is None
     frac, note = match_value(kind, value, scorer)
     return round(100 * frac, 1), ([note] if note else []), not str(text or "").strip()
@@ -2479,6 +2779,10 @@ def supports_dry(suite):
     if suite["type"] == "exec":
         return bool(suite.get("dry_args")) or any("{dry}" in c for c in suite["command"])
     if suite["type"] == "http":
+        if "{dry}" in suite["url"]:
+            return True
+        if str(suite.get("method") or "POST").upper() == "GET":
+            return False
         return suite.get("body") is None or "{dry}" in json.dumps(suite.get("body"))
     return True
 
@@ -2552,6 +2856,8 @@ def run_http_suite(suite, model, dry=False):
                                float(suite.get("timeout") or 3 * 3600))
     text = raw.decode(errors="replace")
     if status == 0:
+        if _h.get("X-Timeout"):
+            return {"error": f"{suite['label']}: timeout ({text[:120]})"}
         return {"skipped": _("suite.unreachable", url=url.split("?")[0]) + f" ({text[:120]})"}
     return suite_outcome(suite, last_json(text), status, text, dry)
 
@@ -2629,7 +2935,16 @@ def prepare_cases_suite(suite):
     except ConfigError as exc:
         return {"error": str(exc)}
     limit = int(suite.get("max_cases") or len(cases))
-    cases = cases[:limit] if suite.get("max_cases") else cases
+    if suite.get("max_cases") and limit < len(cases):
+        by_task = {}
+        for c in cases:
+            by_task.setdefault(c["task"], []).append(c)
+        picked = []
+        while len(picked) < limit and any(by_task.values()):
+            for items in by_task.values():
+                if items and len(picked) < limit:
+                    picked.append(items.pop(0))
+        cases = picked
     blob = json.dumps(cases, sort_keys=True, ensure_ascii=False)
     counts = {}
     for c in cases:
@@ -2747,7 +3062,7 @@ def gpu_memory_mib():
     query = ["nvidia-smi", "--query-gpu=memory.used,memory.total", "--format=csv,noheader,nounits"]
     mode = gm["mode"]
     if mode == "auto":
-        mode = "local" if shutil.which("nvidia-smi") else "none"
+        mode = "local" if shutil.which("nvidia-smi") else ("docker" if gm.get("container") else "none")
     if mode == "none":
         return None
     if mode == "docker":
@@ -2790,6 +3105,7 @@ def measure_fit(model, digest=None, sleep=time.sleep):
                                       "options": {"num_ctx": CFG["ollama"]["num_ctx"]}}, timeout=1200)
     entry = None
     for _i in range(15):
+        entry = None
         for e in ollama("/api/ps", timeout=30).get("models", []):
             # By name or by digest: two tags of the same file (gemma4:12b and
             # gemma4:12b-it-q4_K_M) show under a single name in /api/ps.
@@ -2799,7 +3115,7 @@ def measure_fit(model, digest=None, sleep=time.sleep):
         if entry and int(entry.get("size") or 0) > 0:
             break
         sleep(2)
-    if not entry:
+    if not entry or int(entry.get("size") or 0) <= 0:
         raise OllamaError(f"{model} missing from /api/ps after loading")
     after = gpu_memory_mib()
     size, vram = int(entry.get("size") or 0), int(entry.get("size_vram") or 0)
@@ -2842,7 +3158,7 @@ def capability_reason(caps):
     return _("why.missing_caps", caps=", ".join(missing))
 
 
-def evaluate_model(model, ctx, digest=None, size=None, download=False):
+def evaluate_model(model, ctx, digest=None, size=None, download=False, check_gates=True):
     """A model's full result: capabilities, GPU fit, speed, score of every suite.
 
     ``intrinsic`` marks a rejection that does not depend on the cases
@@ -2858,15 +3174,23 @@ def evaluate_model(model, ctx, digest=None, size=None, download=False):
     res["capabilities"] = caps
     why = capability_reason(caps)
     if why:
-        return dict(res, intrinsic=True, reason=why)
+        if check_gates:
+            return dict(res, intrinsic=True, reason=why, intrinsic_kind="capability")
+        log(f"{model}: warning ({why})")
     _set_phase("vram", model)
     fit = measure_fit(model, res["digest"])
     res["fit"] = fit
     if CFG["decision"]["require_full_gpu"] and fit["size_vram"] < fit["size"]:
-        return dict(res, intrinsic=True, reason=offload_reason(fit))
+        msg = offload_reason(fit)
+        if check_gates:
+            return dict(res, intrinsic=True, reason=msg, intrinsic_kind="vram")
+        log(f"{model}: warning ({msg})")
     budget = CFG["discovery"]["vram_budget_gb"]
     if fit["vram_gb"] > budget:
-        return dict(res, intrinsic=True, reason=_("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget)))
+        msg = _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
+        if check_gates:
+            return dict(res, intrinsic=True, reason=msg, intrinsic_kind="vram")
+        log(f"{model}: warning ({msg})")
     _set_phase("speed", model)
     res["speed"] = measure_speed(model)
     for suite in suite_list():
@@ -2902,6 +3226,22 @@ def total_score(scores, common, weights=None):
     return round(sum(w * m for w, m in per) / tw, 1) if tw else None
 
 
+def failed_incumbent_tasks(inc, cand):
+    """Tasks where the incumbent succeeded but the candidate errored or failed all cases."""
+    si, sc = suite_scores(inc), suite_scores(cand)
+    cand_suites = cand.get("suites") or {}
+    failed = []
+    for a, inc_tasks in si.items():
+        cs = cand_suites.get(a) or {}
+        if "skipped" in cs and "tasks" not in cs and "error" not in cs:
+            continue
+        ok = sc.get(a, {})
+        for t in inc_tasks:
+            if t not in ok:
+                failed.append(f"{a}/{t}")
+    return failed
+
+
 def compare(inc, cand):
     """Candidate - current model, on the tasks evaluated on both sides."""
     si, sc = suite_scores(inc), suite_scores(cand)
@@ -2917,8 +3257,12 @@ def compare(inc, cand):
     for v in suites.values():
         v["delta"] = round(v["score"] - v["incumbent"], 1)
     tasks = {f"{a}/{t}": round(sc[a][t] - si[a][t], 1) for a, ts in common.items() for t in ts}
-    return {"total": total_c, "incumbent_total": total_i, "delta": round(total_c - total_i, 1),
-            "suites": suites, "tasks": tasks}
+    out = {"total": total_c, "incumbent_total": total_i, "delta": round(total_c - total_i, 1),
+           "suites": suites, "tasks": tasks}
+    failed = failed_incumbent_tasks(inc, cand)
+    if failed:
+        out["failed_tasks"] = failed
+    return out
 
 
 def verdict(inc, cand, min_improvement=None, max_regression=None, min_speed_ratio=None):
@@ -2929,18 +3273,22 @@ def verdict(inc, cand, min_improvement=None, max_regression=None, min_speed_rati
     min_speed_ratio = dc["min_speed_ratio"] if min_speed_ratio is None else min_speed_ratio
     if cand.get("reason"):
         return "rejected", cand["reason"]
+    failed = failed_incumbent_tasks(inc, cand)
     cmp = compare(inc, cand)
     if not cmp:
-        return "rejected", _("why.no_common")
+        return "rejected", (_("why.failed_tasks", tasks=", ".join(failed)) if failed else _("why.no_common"))
     reasons = []
+    if failed:
+        reasons.append(_("why.failed_tasks", tasks=", ".join(failed)))
     if cmp["delta"] < min_improvement:
-        reasons.append(_("why.gain", delta=signed(cmp["delta"]), min=fmt(min_improvement, 0)))
+        reasons.append(_("why.gain", delta=signed(cmp["delta"]),
+                         min=fmt(min_improvement, 0 if min_improvement == int(min_improvement) else 1)))
     worse = [(k, d) for k, d in cmp["tasks"].items() if d < -max_regression]
     if worse:
         reasons.append(_("why.regress", tasks=", ".join(f"{k} ({signed(d)})" for k, d in worse)))
     tps_c = (cand.get("speed") or {}).get("tokens_per_s")
     tps_i = (inc.get("speed") or {}).get("tokens_per_s")
-    if tps_c and tps_i and tps_c < min_speed_ratio * tps_i:
+    if tps_c is not None and tps_i is not None and tps_i > 0 and tps_c < min_speed_ratio * tps_i:
         reasons.append(_("why.slow", tps=fmt(tps_c, 0), inc=fmt(tps_i, 0)))
     if reasons:
         return "rejected", " ; ".join(reasons) if lang() == "fr" else "; ".join(reasons)
@@ -2978,9 +3326,9 @@ def _save_run(run):
     update_state(write)
 
 
-def run_watch(trigger="schedule", dry=False, sleep=time.sleep, discover_fn=None):
+def run_watch(trigger="schedule", dry=False, sleep=time.sleep, discover_fn=None, _locked=False):
     """One full run (or --dry-run). Returns its report, None if one is already running."""
-    if not _run_lock.acquire(blocking=False):
+    if not _locked and not _run_lock.acquire(blocking=False):
         return None
     run = {"id": datetime.now().strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2), "trigger": trigger, "dry": dry,
            "started": time.time(), "status": "running", "log": [], "candidates": []}
@@ -3026,26 +3374,36 @@ def _run(run, dry, sleep, discover_fn):
     _set_phase("counting")
     prepared = {s["name"]: prepare_suite(s, inc) for s in suite_list()}
     run["cases"] = {name: p.get("counts") or {} for name, p in prepared.items()}
-    run["case_hash"] = hashlib.sha256("|".join(str(p.get("hash")) for p in prepared.values())
-                                      .encode()).hexdigest()[:16]
+    hash_parts = [f"ctx={CFG['ollama']['num_ctx']}"]
+    for s in suite_list():
+        p = prepared[s["name"]]
+        h = p.get("hash")
+        if h is None:
+            h = f"counts:{json.dumps(p.get('counts') or {}, sort_keys=True)}"
+        hash_parts.append(f"{s['name']}={h}")
+    run["case_hash"] = hashlib.sha256("|".join(hash_parts).encode()).hexdigest()[:16]
     ctx = {"case_hash": run["case_hash"], "prepared": prepared}
 
     _set_phase("discovery")
     state = load_state()
     state["ollama_version"] = ollama_version()
+    try:
+        inc_digest = local_models().get(full_name(inc))
+        installed = {norm_digest(inc_digest): inc} if inc_digest else {}
+    except OllamaError:
+        installed = {}
+    state["_installed"] = installed
     candidates, seen, notes = discover_fn(state, run["case_hash"], inc)
+    state.pop("_installed", None)
     too_new = {}       # model -> Ollama version it needs
     for s in seen:
         need = s.get("need_ollama") or (state.get("needs_ollama") or {}).get(f"{s['model']}@{s.get('digest')}")
         if need and needs_newer(need, state["ollama_version"]):
             too_new[s["model"]] = need
-    # Another name of an installed model (gemma4:12b-it-q4_K_M = gemma4:12b)
+    # Another name of the current model (gemma4:12b-it-q4_K_M = gemma4:12b)
     # is not a candidate: same file, same result.
-    try:
-        installed = {d: n for n, d in local_models().items() if d}
-    except OllamaError:
-        installed = {}
-    for cand in [c for c in candidates if norm_digest(c.get("digest")) in installed]:
+    for cand in [c for c in candidates if norm_digest(c.get("digest")) in installed
+                 and full_name(installed[norm_digest(c["digest"])]) != full_name(c["model"])]:
         candidates.remove(cand)
         seen.append(dict(cand, skip=_("skip.same", other=installed[norm_digest(cand["digest"])])))
     run["discovery"] = {"picked": [{k: c[k] for k in ("model", "size", "source", "tier")} for c in candidates],
@@ -3061,16 +3419,19 @@ def _run(run, dry, sleep, discover_fn):
         return
 
     before = local_models()           # never deleted by this run
-    inc_digest = before.get(full_name(inc))
-    key = f"{inc}@{inc_digest}"
-    cached = state["results"].get(key)
+    inc_full = full_name(inc)
+    inc_digest = before.get(inc_full)
+    key = f"{inc_full}@{inc_digest}"
+    cached = state["results"].get(key) or state["results"].get(f"{inc}@{inc_digest}")
     if cached and cached.get("case_hash") == run["case_hash"] and cached.get("suites"):
         inc_res = cached
         log(f"{inc}: cached result reused (same cases, same digest)")
     else:
         _set_phase("incumbent", inc)
-        inc_res = evaluate_model(inc, ctx, digest=inc_digest, download=full_name(inc) not in before)
+        inc_res = evaluate_model(inc, ctx, digest=inc_digest, download=inc_full not in before, check_gates=False)
         inc_res["verdict"], inc_res["reason"] = "current", inc_res.get("reason", "")
+        inc_digest = inc_res.get("digest") or inc_digest
+        key = f"{inc_full}@{inc_digest}"
 
         def store_inc(st):
             st["results"][key] = inc_res
@@ -3083,53 +3444,88 @@ def _run(run, dry, sleep, discover_fn):
         attention.append(_("attn.diverge", detail=", ".join(div)))
     if all_failed(inc_res):
         attention.append(_("attn.all_failed", model=inc))
+    if suite_list() and not suite_scores(inc_res):
+        run["status"] = "failed" if all_failed(inc_res) else "no_winner"
+        run["message"] = _("attn.all_failed", model=inc) if all_failed(inc_res) else _("run.no_winner")
+        log(run["message"])
+        if attention:
+            notify(_("attn.title"), "\n".join(attention), ["warning"], 3,
+                   [view_button(_("btn.details"), f"{public_url()}/#run-{run['id']}")], public_url(),
+                   event="attention")
+        return
 
+    live_ceiling = load_state().get("vram_ceiling_gb")
     best = None
-    for cand in candidates:
+    for idx, cand in enumerate(candidates):
         model = cand["model"]
+        if idx > 0:
+            busy, why = gpu_busy()
+            if busy:
+                log(f"GPU busy ({why}): stopping run early")
+                break
+        if live_ceiling and cand.get("size") and not fits_budget(cand["size"], live_ceiling):
+            why = _("skip.too_big_free", gb=fmt(live_ceiling))
+            log(f"{model}: {why}, skipped")
+            seen.append(dict(cand, skip=why))
+            run["discovery"]["seen"] = seen[:100]
+            _save_run(run)
+            continue
         _set_phase("evaluating", model)
-        if full_name(model) not in before:
-            mark_pulled(model)
+        _progress["active_model"] = full_name(model)
         try:
-            res = evaluate_model(model, ctx, digest=cand["digest"], size=cand["size"],
-                                 download=full_name(model) not in before)
-        except OllamaError as exc:
-            need = required_ollama(exc)
-            if need:
-                # Not a verdict on the model: retried once Ollama is updated.
-                log(f"{model}: needs Ollama {need} or newer, skipped")
-                too_new[model] = need
-                update_state(lambda st, k=f"{model}@{cand['digest']}", v=need:
-                             st.setdefault("needs_ollama", {}).__setitem__(k, v))
-                seen.append(dict(cand, skip=_("skip.ollama", need=need, have=state["ollama_version"] or "?")))
-                run["discovery"]["seen"] = seen[:100]
-                _save_run(run)
-                if full_name(model) not in before:
-                    delete_model(model)
-                continue
-            res = {"model": model, "digest": cand["digest"], "size": cand["size"], "suites": {},
-                   "case_hash": run["case_hash"], "evaluated_at": time.time(), "reason": _("why.error", err=exc)}
-        res["verdict"], res["reason"] = verdict(inc_res, res)
-        res["compare"] = compare(inc_res, res)
-        log(f"{model}: {res['verdict']} ({res['reason']})")
-        ckey = f"{model}@{res.get('digest') or cand['digest']}"
+            if full_name(model) not in before:
+                mark_pulled(model)
+            try:
+                res = evaluate_model(model, ctx, digest=cand["digest"], size=cand["size"],
+                                     download=full_name(model) not in before)
+            except OllamaError as exc:
+                need = required_ollama(exc)
+                if need:
+                    # Not a verdict on the model: retried once Ollama is updated.
+                    log(f"{model}: needs Ollama {need} or newer, skipped")
+                    too_new[model] = need
+                    update_state(lambda st, k=f"{full_name(model)}@{cand['digest']}", v=need:
+                                 st.setdefault("needs_ollama", {}).__setitem__(k, v))
+                    seen.append(dict(cand, skip=_("skip.ollama", need=need, have=state["ollama_version"] or "?")))
+                    run["discovery"]["seen"] = seen[:100]
+                    _save_run(run)
+                    if full_name(model) not in before:
+                        delete_model(model)
+                    continue
+                res = {"model": model, "digest": cand["digest"], "size": cand["size"], "suites": {},
+                       "case_hash": run["case_hash"], "evaluated_at": time.time(), "reason": _("why.error", err=exc)}
+            res["verdict"], res["reason"] = verdict(inc_res, res)
+            res["compare"] = compare(inc_res, res)
+            log(f"{model}: {res['verdict']} ({res['reason']})")
+            ckey = f"{full_name(model)}@{res.get('digest') or cand['digest']}"
 
-        def store(st, res=res, ckey=ckey):
-            st["results"][ckey] = res
-            note_vram_ceiling(st, res.get("fit"))
-            if res.get("intrinsic"):
-                st["intrinsic"][ckey] = {"reason": res["reason"], "at": time.time()}
-        update_state(store)
-        run["candidates"].append(_summary(res))
-        _save_run(run)
-        unload(model)
-        # Disk: only the best recommended candidate stays downloaded.
-        if res["verdict"] == "recommended" and (best is None or res["compare"]["total"] > best["compare"]["total"]):
-            if best and full_name(best["model"]) not in before:
-                delete_model(best["model"])
-            best = res
-        elif full_name(model) not in before:
-            delete_model(model)
+            def store(st, res=res, ckey=ckey):
+                if res.get("suites") or res.get("intrinsic"):
+                    st["results"][ckey] = res
+                note_vram_ceiling(st, res.get("fit"))
+                if res.get("intrinsic"):
+                    st["intrinsic"][ckey] = {
+                        "reason": res["reason"], "at": time.time(),
+                        "kind": res.get("intrinsic_kind"), "capabilities": res.get("capabilities"),
+                        "fit": res.get("fit"), "num_ctx": CFG["ollama"]["num_ctx"],
+                    }
+            update_state(store)
+            live_ceiling = load_state().get("vram_ceiling_gb")
+            run["candidates"].append(_summary(res))
+            _save_run(run)
+            unload_all(timeout=30, sleep=sleep)
+            # Disk: only the best recommended candidate stays downloaded.
+            if res["verdict"] == "recommended" and (
+                best is None or (len(res["compare"]["tasks"]), res["compare"]["delta"], res["compare"]["total"])
+                > (len(best["compare"]["tasks"]), best["compare"]["delta"], best["compare"]["total"])
+            ):
+                if best and full_name(best["model"]) not in before:
+                    delete_model(best["model"])
+                best = res
+            elif full_name(model) not in before:
+                delete_model(model)
+        finally:
+            _progress.pop("active_model", None)
 
     if too_new:
         attention.append(_("attn.ollama", models=", ".join(too_new), need=max(too_new.values(), key=version_tuple),
@@ -3145,6 +3541,15 @@ def _run(run, dry, sleep, discover_fn):
         cleanup_pulled()          # the recommendation this one replaces
         announce(best, inc_res, attention)
     else:
+        evaluated_rejected = {full_name(c["model"]) for c in run["candidates"] if c.get("verdict") == "rejected"}
+
+        def clear_stale(st):
+            rec = st.get("recommendation")
+            if rec and rec.get("status") == "pending":
+                if full_name(rec.get("incumbent")) != full_name(inc) or full_name(rec.get("model")) in evaluated_rejected:
+                    rec["status"] = "stale"
+        update_state(clear_stale)
+        cleanup_pulled()
         run["status"] = "no_winner"
         run["message"] = _("run.no_winner") if candidates else _("run.no_candidate")
         if attention:
@@ -3182,23 +3587,28 @@ def announce(best, inc_res, attention):
 
 # --- adopt / revert / ignore -------------------------------------------------------------
 
-def recreate_services():
+def recreate_services(targets=None):
     """Recreate the services that read the model, with THEIR compose files."""
-    done, failures, seen = [], [], set()
-    for t in CFG["adopt"]["targets"]:
+    done, failures, seen_sel, seen_cid = [], [], set(), set()
+    for t in (CFG["adopt"]["targets"] if targets is None else targets):
         for sel in t["services"]:
             name = describe(sel)
-            if name in seen:
+            if name in seen_sel:
                 continue
-            seen.add(name)
+            seen_sel.add(name)
             cid = find_container(sel, running=False)
             if not cid:
+                failures.append(f"{name}: container not found")
                 continue
+            if cid in seen_cid:
+                continue
+            seen_cid.add(cid)
             c = compose_args(container_labels(cid))
             if not c:
                 failures.append(f"{name}: not managed by docker compose")
                 continue
-            missing = [f for f in c["files"] if not os.path.exists(f)]
+            files = [f if os.path.isabs(f) else os.path.join(c["workdir"], f) for f in c["files"]]
+            missing = [f for f in files if not os.path.exists(f)]
             if missing:
                 failures.append(f"{name}: compose files not visible ({', '.join(missing)})")
                 continue
@@ -3234,9 +3644,9 @@ def check_health_urls(sleep=time.sleep):
     return failures
 
 
-def run_adopt(model, source="ui", rollback=False):
+def run_adopt(model, source="ui", rollback=False, _locked=False):
     """Switch every adopt target to ``model``. False if a run is already going on."""
-    if not _run_lock.acquire(blocking=False):
+    if not _locked and not _run_lock.acquire(blocking=False):
         return False
     _progress.clear()
     _progress.update(phase="rollback" if rollback else "adopt", detail=model)
@@ -3244,19 +3654,25 @@ def run_adopt(model, source="ui", rollback=False):
         old = incumbent_model(target_models())
         entry = {"from": old, "to": model, "at": time.time(), "source": source,
                  "kind": "rollback" if rollback else "adopt"}
+        active_targets = []
         try:
             if full_name(model) not in local_models():
                 log(f"{model} not in Ollama: pulling it")
+                mark_pulled(model)
                 pull(model)
             for t in CFG["adopt"]["targets"]:
                 if os.path.exists(t["env_file"]):
+                    active_targets.append(t)
                     changed = set_env_values(t["env_file"], {k: model for k in t["keys"]})
                     if changed:
                         log(f"{t['env_file']}: {', '.join(changed)} = {model}")
                 else:
                     log(f"{t['name']}: {t['env_file']} not found, skipped")
-            done, failures = recreate_services()
-            failures += check_health_urls()
+            if CFG["adopt"]["targets"] and not active_targets:
+                done, failures = [], ["no adopt target .env file found"]
+            else:
+                done, failures = recreate_services(active_targets)
+                failures += check_health_urls()
         except (OllamaError, OSError) as exc:
             done, failures = [], [str(exc)]
         entry.update(ok=not failures, recreated=done, failures=failures)
@@ -3266,14 +3682,16 @@ def run_adopt(model, source="ui", rollback=False):
         def write(st):
             st["adoptions"] = [entry] + st["adoptions"][:19]
             rec = st.get("recommendation") or {}
-            if not rollback and full_name(rec.get("model", "")) == full_name(model):
+            if not rollback and entry["ok"] and full_name(rec.get("model", "")) == full_name(model):
                 rec["status"] = "adopted"
             if entry["ok"]:
                 (st.get("pulled") or {}).pop(full_name(model), None)    # in use now: never deleted
-            if rollback and entry["ok"] and old:
-                st["ignored"][old] = local_digest(old) or "*"
+            if rollback and entry["ok"] and old and full_name(old) != full_name(model):
+                st["ignored"][full_name(old)] = local_digest(old) or "*"
         update_state(write)
-        back = [http_button(_("btn.rollback"), action_url("rollback", old))] if not rollback and old else []
+        rb_days = CFG["adopt"]["rollback_days"]
+        back = ([http_button(_("btn.rollback"), action_url("rollback", old, model, ttl_days=rb_days))]
+                if not rollback and old and rb_days > 0 else [])
         if failures:
             log("failed: " + "; ".join(failures))
             notify(_("failed.title", model=model), "\n".join(failures), ["x"], 4, back, event="failed",
@@ -3300,21 +3718,31 @@ def local_digest(model):
 
 
 def ignore_model(model, digest=""):
+    mfull = full_name(model)
+
     def write(st):
-        st["ignored"][model] = digest or (st.get("recommendation") or {}).get("digest") or "*"
         rec = st.get("recommendation") or {}
-        if full_name(rec.get("model", "")) == full_name(model):
+        rec_digest = rec.get("digest") if full_name(rec.get("model", "")) == mfull else None
+        st["ignored"][mfull] = digest or rec_digest or "*"
+        if full_name(rec.get("model", "")) == mfull:
             rec["status"] = "ignored"
     update_state(write)
     log(f"{model} ignored")
-    cleanup_pulled()
+    cleanup_pulled(only={mfull})
 
 
-def rollback_target(state):
-    """Model before the last adoption, if it is recent enough (adopt.rollback_days)."""
+def rollback_target(state, incumbent=None):
+    """Model before the last adoption, if it succeeded and is recent enough (adopt.rollback_days)."""
     for a in state["adoptions"]:
-        if a.get("kind") == "adopt" and time.time() - a.get("at", 0) < CFG["adopt"]["rollback_days"] * 86400:
-            return a.get("from")
+        if a.get("kind") == "adopt":
+            if not a.get("ok") or not a.get("from"):
+                return None
+            if time.time() - a.get("at", 0) >= CFG["adopt"]["rollback_days"] * 86400:
+                return None
+            if incumbent and (full_name(a.get("to", "")) != full_name(incumbent)
+                              or full_name(a["from"]) == full_name(incumbent)):
+                return None
+            return a["from"]
         return None
     return None
 
@@ -3352,11 +3780,17 @@ def api_state():
             inc_result = cand
             break
     rec = state.get("recommendation")
+    if rec and rec.get("status") == "pending" and (
+        not inc or full_name(rec.get("incumbent")) != full_name(inc)
+        or full_name(rec.get("model")) == full_name(inc)
+    ):
+        rec = None
+    prog = dict(_progress)
     running = None
-    if _progress:
-        running = {"phase": _progress.get("phase"), "detail": _progress.get("detail"),
-                   "started": (_progress.get("run") or {}).get("started"),
-                   "log": ((_progress.get("run") or {}).get("log") or [])[-8:]}
+    if prog:
+        running = {"phase": prog.get("phase"), "detail": prog.get("detail"),
+                   "started": (prog.get("run") or {}).get("started"),
+                   "log": ((prog.get("run") or {}).get("log") or [])[-8:]}
     dc, d = CFG["decision"], CFG["discovery"]
     return {
         "version": VERSION, "lang": lang(), "schedule": schedule, "schedule_default": CFG["schedule"],
@@ -3365,7 +3799,7 @@ def api_state():
         "running": running, "incumbent": {"model": inc, "result": inc_result},
         "models": models, "divergence": divergences(models, inc) if inc else [],
         "recommendation": rec if rec and rec.get("status") == "pending" else None,
-        "rollback_to": rollback_target(state) if adopt_enabled() else None,
+        "rollback_to": rollback_target(state, inc) if adopt_enabled() else None,
         "adoptions": state["adoptions"][:5],
         "runs": [{k: r.get(k) for k in ("id", "trigger", "started", "finished", "status", "message", "incumbent",
                                         "recommendation", "cases", "candidates", "discovery", "divergence",
@@ -3382,10 +3816,21 @@ def api_state():
     }
 
 
-def _start(target, *args):
-    if _run_lock.locked():
+def _spawn_locked(target, *args, phase="starting", detail=""):
+    _progress.clear()
+    _progress.update(phase=phase, detail=detail)
+    try:
+        threading.Thread(target=target, args=args, kwargs={"_locked": True}, daemon=True).start()
+    except Exception:
+        _progress.clear()
+        _run_lock.release()
+        raise
+
+
+def _start(target, *args, phase="starting", detail=""):
+    if not _run_lock.acquire(blocking=False):
         return False
-    threading.Thread(target=target, args=args, daemon=True).start()
+    _spawn_locked(target, *args, phase=phase, detail=detail)
     return True
 
 
@@ -3466,16 +3911,16 @@ class Handler(BaseHTTPRequestHandler):
         if action == "schedule" and len(parts) == 1:
             return self._set_schedule()
         if action == "run" and len(parts) == 1:
-            ok = _start(run_watch, "manual")
+            ok = _start(run_watch, "manual", phase="starting")
         elif action == "adopt" and model:
             if not adopt_enabled():
                 return self._json(404, {"error": _("api.no_adopt")})
-            ok = _start(run_adopt, model, "ui")
+            ok = _start(run_adopt, model, "ui", phase="adopt", detail=model)
         elif action == "rollback" and len(parts) == 1:
-            target = rollback_target(load_state()) if adopt_enabled() else None
+            target = rollback_target(load_state(), incumbent_model(target_models())) if adopt_enabled() else None
             if not target:
                 return self._json(404, {"error": _("api.no_rollback")})
-            ok = _start(run_adopt, target, "ui", True)
+            ok = _start(run_adopt, target, "ui", True, phase="rollback", detail=target)
         elif action == "ignore" and model:
             ignore_model(model)
             return self._json(200, {"ok": True})
@@ -3516,19 +3961,28 @@ class Handler(BaseHTTPRequestHandler):
                 return self._reply(403, _("link.invalid"))
             if action != "ignore" and not adopt_enabled():
                 return self._reply(404, _("api.no_adopt"))
-            if action != "ignore" and _run_lock.locked():
+            model = data["m"]
+            if action == "rollback" and data.get("x"):
+                inc = incumbent_model(target_models())
+                if inc and full_name(inc) != full_name(data["x"]):
+                    return self._reply(409, _("link.stale"))
+            if action != "ignore" and not _run_lock.acquire(blocking=False):
                 return self._reply(409, _("api.busy"))   # the link stays usable
             state["used"][data["n"]] = data["e"]
             state["used"] = {n: e for n, e in state["used"].items() if e > time.time()}
-            save_state(state)
-        model = data["m"]
+            try:
+                save_state(state)
+            except Exception:
+                if action != "ignore":
+                    _run_lock.release()
+                raise
         if action == "ignore":
             ignore_model(model, data.get("x") or "")
             return self._reply(200, _("link.ignored", model=model))
         if action == "adopt":
-            _start(run_adopt, model, "ntfy")
+            _spawn_locked(run_adopt, model, "ntfy", phase="adopt", detail=model)
             return self._reply(202, _("link.adopt", model=model))
-        _start(run_adopt, model, "ntfy", True)
+        _spawn_locked(run_adopt, model, "ntfy", True, phase="rollback", detail=model)
         return self._reply(202, _("link.rollback", model=model))
 
 
@@ -3724,7 +4178,19 @@ url: http://example.com/a#b
     assert score_reply('{"total": 12}', {"type": "numeric", "field": "total", "expect": 12})[0] == 100
     assert score_reply("", {"type": "contains", "expect": "x"})[2] is True
     assert parse_json_reply('Voici :\n```json\n{"a": 1}\n```') == {"a": 1} and parse_json_reply("no") is None
-    assert parse_number("1 234,5") == 1.0 and parse_number(True) is None and parse_number(3) == 3.0
+    assert parse_json_reply('```text\nhi\n```\n```json\n{"a": 2}\n``` note {not json}') == {"a": 2}
+    assert parse_number("1 234,5") == 1234.5 and parse_number(True) is None and parse_number(3) == 3.0
+    assert parse_number("1,234.50") == 1234.5 and parse_number("1.234,50") == 1234.5
+    assert parse_number("1,234,567") == 1234567.0 and parse_number("1.234.567") == 1234567.0
+    assert parse_number("0,125") == 0.125 and parse_number("1 234") == 1234.0
+    assert parse_number("1 2") == 1.0 and parse_number("Chapter 1 2026") == 1.0
+    assert fold("Москва café") == "москва cafe" and fold("東京 2026!") == "東京 2026"
+    assert similarity("!!!", "???") == 0.0 and similarity("", "") == 1.0 and text_similarity("!", "") == 0.0
+    assert match_value("exact", "!!!", {"expect": "???"})[0] == 0.0
+    assert score_reply('{"a": null}', {"type": "json_fields", "fields": {"a": None}})[0] == 100.0
+    assert score_reply('{"a": 1}', {"type": "json_fields", "fields": {"a": None}})[0] == 0.0
+    assert score_reply('{}', {"type": "json_fields", "fields": {"a": None}})[0] == 0.0
+    assert yaml_load('m: {a:"x # y"}') == {"m": {"a": "x # y"}}
     summ = summarize([{"id": "a", "score": 100, "notes": [], "failed": False, "weight": 3},
                       {"id": "b", "score": 0, "notes": ["x"], "failed": True}], "note")
     assert summ["score"] == 75 and summ["n"] == 2 and summ["failed"] == 1 and summ["notes"][0] == "note"
@@ -3737,6 +4203,7 @@ url: http://example.com/a#b
         {"m": 'm:"1"', "n": 3, "d": True, "l": ['x-m:"1"']}
     s_http = {"name": "app", "label": "App", "type": "http", "url": "http://x"}
     assert supports_dry(s_http) and not supports_dry(dict(s_http, body={"model": "{model}"}))
+    assert not supports_dry(dict(s_http, method="GET")) and supports_dry(dict(s_http, method="GET", url="http://x?d={dry}"))
     good = {"tasks": {"t": {"score": 120, "n": "3", "notes": ["a"]}}, "cases_hash": "h"}
     out = suite_outcome(s_http, good, 200, "")
     assert out["tasks"]["t"] == {"score": 100.0, "n": 3, "failed": 0, "notes": ["a"]} and out["cases_hash"] == "h"
@@ -3750,6 +4217,8 @@ url: http://example.com/a#b
 
     def fake_http(url, headers=None, data=None, method=None, timeout=30):
         calls.append((url, headers, json.loads(data) if data else None, method))
+        if "timeout" in url:
+            return 0, {"X-Timeout": "1"}, b"timed out"
         if "down" in url:
             return 0, {}, b"refused"
         return 200, {}, json.dumps({"tasks": {"x": {"score": 50, "n": 2}}, "cases_hash": "hh"}).encode()
@@ -3770,6 +4239,7 @@ url: http://example.com/a#b
         assert calls[-1][1]["Authorization"] == "Bearer t"
         assert run_http_suite(s_http, "m")["tasks"]["x"]["score"] == 50 and calls[-1][2]["dry"] is False
         assert "skipped" in run_http_suite(dict(s_http, url="http://down"), "m")
+        assert "error" in run_http_suite(dict(s_http, url="http://timeout"), "m")
         s_exec = {"name": "e", "label": "E", "type": "exec", "container": {"project": "p", "service": "api"},
                   "command": ["python", "-m", "eval", "--model", "{model}", "--max-cases", "{max_cases}"],
                   "dry_args": ["--cases-only"], "env": {"A": "1"}}
@@ -3800,6 +4270,8 @@ url: http://example.com/a#b
         ctx = prepare_suite(s_cases, "m")
         assert ctx["counts"] == {"extract": 2, "image": 1} and len(ctx["hash"]) == 16
         assert ctx["cases"][2]["images"][0].startswith("iVBOR")
+        bal = prepare_cases_suite(dict(s_cases, max_cases=2))
+        assert bal["counts"] == {"extract": 1, "image": 1}, bal
         r = run_suite(s_cases, "m", ctx)
         assert r["tasks"]["extract"]["score"] == 62.5 and r["tasks"]["image"]["score"] == 50.0, r
         assert r["eval_tokens_per_s"] == 50.0 and r["cases_hash"] == ctx["hash"]
@@ -3825,12 +4297,14 @@ url: http://example.com/a#b
                 "meta": [{"id": 7, "title": exp["title"], "content": "Facture EDF " * 20, "created": exp["created"],
                           "correspondent": "EDF", "document_type": "Facture", "tags": exp["tags"]}],
                 "ocr": [], "vocab": {"tags": ["Énergie", "Maison"], "correspondents": ["EDF"], "types": ["Facture"]}}
+        pl_sqls = []
 
         def pl_docker(*args, **kw):
             calls.append(args)
             if args[0] == "ps":
-                return 0, "db1\n", ""
+                return 0, ("db1\n" if "paperless-db" in str(args) or not rows["ocr"] else ""), ""
             sql = kw.get("input") or ""
+            pl_sqls.append(sql)
             key = ("columns" if "information_schema" in sql else "vocab" if "json_build_object" in sql
                    else "ocr" if "mime_type IN" in sql else "meta")
             return 0, json.dumps(rows[key]), ""
@@ -3839,6 +4313,12 @@ url: http://example.com/a#b
             "message": {"content": json.dumps(perfect)}, "eval_count": 10, "eval_duration": 1e9}
         ctx = prepare_suite(s_pl, "m")
         assert ctx["counts"] == {"metadata": 1, "ocr": 0} and len(ctx["hash"]) == 16, ctx
+        ocr_sql = next(q for q in pl_sqls if "mime_type IN" in q)
+        assert "NOT EXISTS" in ocr_sql and "md5(d.id::text)" in ocr_sql
+        rows["ocr"] = [{"id": 9, "filename": "a.png", "mime_type": "image/png", "content": "x" * 60}]
+        ctx_no_web = prepare_suite(s_pl, "m")
+        assert ctx_no_web["counts"] == {"metadata": 1, "ocr": 0}, ctx_no_web
+        rows["ocr"] = []
         r = run_suite(s_pl, "m", ctx)
         assert r["tasks"]["metadata"]["score"] == 100 and "ocr" not in r["tasks"], r
         # a crashing plugin is an error result, not a crash
@@ -3854,6 +4334,11 @@ url: http://example.com/a#b
     assert busy_match(None, 200, '{"busy": true}', http=True) and not busy_match(None, 200, '{"busy": 0}', http=True)
     assert busy_match({"json_field": "state", "equals": "running"}, 200, '{"state": "running"}', http=True)
     assert busy_match({"status": 423}, 423, "", http=True) and not busy_match({"status": 423}, 200, "", http=True)
+    assert busy_match({"status": 423, "json_field": "busy"}, 423, '{"busy": true}', http=True)
+    assert not busy_match({"number_over": 0}, 0, "0") and not busy_match({"equals": "x"}, 200, "{}")
+    _expect_error(build_config, {"idle": {"probes": [{"type": "http", "url": "http://x", "busy_when": {"bad": 1}}]}}, {}, contains="unknown")
+    _expect_error(build_config, {"idle": {"probes": [{"type": "http", "url": "http://x", "busy_when": {"equals": 1}}]}}, {}, contains="json_field")
+    _expect_error(build_config, {"ollama": {"gpu_memory": {"mode": "auto", "container": 123}}}, {}, contains="container")
 
     # --- decision
     configure(build_config({"suites": [{"name": "popote", "type": "http", "url": "u"},
@@ -3880,6 +4365,16 @@ url: http://example.com/a#b
     assert verdict(inc, res({"extraction": 72, "nutrition": 62}, {"label": 52, "pieces": 71}), 5, 3, 0.6)[0] == "rejected"
     v, why = verdict(inc, res({"extraction": 90, "nutrition": 90}, {"label": 90, "pieces": 90}, tps=20), 5, 3, 0.6)
     assert v == "rejected" and "slow" in why
+    v, why = verdict(inc, res({"extraction": 90, "nutrition": 90}, {"label": 90, "pieces": 90}, tps=0.0), 5, 3, 0.6)
+    assert v == "rejected" and "slow" in why
+    # Asymmetric task failures (error or 100% failed) must reject the candidate.
+    asym = res({"extraction": 95, "nutrition": 95}, {})
+    asym["suites"]["tricouture"] = {"error": "timeout"}
+    v, why = verdict(inc, asym, 5, 3, 0.6)
+    assert v == "rejected" and "failed on tricouture" in why, why
+    all_err = {"model": "m", "suites": {"popote": {"error": "boom"}, "tricouture": {"tasks": {"label": {"score": 0, "n": 2, "failed": 2}}}}}
+    v, why = verdict(inc, all_err, 5, 3, 0.6)
+    assert v == "rejected" and "failed on" in why, why
     assert verdict(inc, res({"extraction": 99}, {"label": 99}, fit=False))[0] == "rejected"
     half = res({"extraction": 80, "nutrition": 70}, {})
     half["suites"]["tricouture"] = {"skipped": "stopped"}
@@ -3892,13 +4387,38 @@ url: http://example.com/a#b
     assert capability_reason(["completion"]) == "does not read images"
     assert capability_reason(["vision"]) == "not a text generation model"
     assert capability_reason(["completion", "vision", "tools"]) is None
+    # measure_fit must reject size==0 entries and gpu_memory auto selects docker when container set.
+    real_ol, real_shutil_which, real_dock = globals()["ollama"], shutil.which, globals()["docker"]
+    try:
+        gen_called = [False]
+
+        def fake_zero_ol(p, b=None, method=None, timeout=60):
+            if p == "/api/generate":
+                gen_called[0] = True
+                return {"done": True}
+            if p == "/api/ps":
+                return {"models": [{"name": "m:1", "size": 0, "size_vram": 0}]} if gen_called[0] else {"models": []}
+            return {}
+        globals()["ollama"] = fake_zero_ol
+        try:
+            measure_fit("m:1", sleep=lambda _: None)
+            raise AssertionError("zero size entry should fail")
+        except OllamaError:
+            pass
+        shutil.which = lambda _: None
+        configure(build_config({"ollama": {"gpu_memory": {"mode": "auto", "container": "ol"}}}, environ={}))
+        globals()["docker"] = lambda *a, **kw: (0, "ol1\n", "") if a[0] == "ps" else (0, "100, 10240\n", "")
+        assert gpu_memory_mib() == (100, 10240)
+    finally:
+        globals()["ollama"], shutil.which, globals()["docker"] = real_ol, real_shutil_which, real_dock
 
     # --- signed links
     configure(build_config({"secret": "test"}, environ={}))
     st = {"used": {}}
-    tok = make_token("adopt", "qwen3.5:14b", "abc")
+    tok = make_token("adopt", "qwen3.5:14b", "abc", ttl_days=2)
     data = check_token(tok, st)
     assert data["m"] == "qwen3.5:14b" and data["x"] == "abc" and data["a"] == "adopt"
+    assert time.time() + 86400 < data["e"] <= time.time() + 2 * 86400 + 5
     assert check_token(tok[:-2] + "AA", st) is None
     st["used"][data["n"]] = data["e"]
     assert check_token(tok, st) is None                 # single use
@@ -3906,7 +4426,7 @@ url: http://example.com/a#b
     assert check_token(make_token("ignore", "x"), {"used": {}})["a"] == "ignore"
     assert check_token(tok, {"used": {}}) is None       # other secret
 
-    # --- .env files and adopt targets
+    # --- .env files, adopt targets, rollback, concurrency & wait_healthy
     with tempfile.TemporaryDirectory() as tmp:
         path = os.path.join(tmp, ".env")
         with open(path, "w") as f:
@@ -3938,7 +4458,7 @@ url: http://example.com/a#b
         sent, real = [], {k: globals()[k] for k in ("local_models", "pull", "unload", "notify", "recreate_services")}
         globals().update(local_models=lambda: {"gemma4:12b": "d1", "qwen3.5:14b": "d2"}, pull=lambda m: None,
                          unload=lambda m: None, notify=lambda *a, **k: sent.append((a, k)),
-                         recreate_services=lambda: (["popote/backend"], []))
+                         recreate_services=lambda *_a: (["popote/backend"], []))
         try:
             assert run_adopt("qwen3.5:14b", "test") is True
             assert all(read_env(f"{tmp}/{a}/.env")[k] == "qwen3.5:14b" for a, k in (
@@ -3946,6 +4466,7 @@ url: http://example.com/a#b
                 ("tricouture", "OLLAMA_CHAT_MODEL")))
             st = load_state()
             assert st["adoptions"][0]["ok"] and rollback_target(st) == "gemma4:12b"
+            assert rollback_target(st, "qwen3.5:14b") == "gemma4:12b" and rollback_target(st, "other:1") is None
             assert sent[-1][1]["event"] == "adopted" and "/rollback/" in sent[-1][0][4][0]["url"]
             assert run_adopt("gemma4:12b", "test", rollback=True)
             assert read_env(f"{tmp}/popote/.env")["OLLAMA_MODEL"] == "gemma4:12b"
@@ -3953,9 +4474,10 @@ url: http://example.com/a#b
             assert st["ignored"]["qwen3.5:14b"] == "d2" and rollback_target(st) is None
             assert sent[-1][1]["event"] == "reverted"
             # Clean-up of what modelwatch pulled: only its own downloads, never a
-            # model in use or a pending recommendation; adopted ones are yours.
+            # model in use, active_model, or a pending recommendation; adopted ones are yours.
             assert "qwen3.5:14b" not in load_state()["pulled"]
-            installed = {"gemma4:12b": "d1", "qwen3.5:14b": "d2", "left:1b": "d3", "rec:4b": "d4", "mine:7b": "d5"}
+            installed = {"gemma4:12b": "d1", "qwen3.5:14b": "d2", "left:1b": "d3", "rec:4b": "d4", "mine:7b": "d5",
+                         "active:3b": "d6"}
             deleted, real_ollama = [], globals()["ollama"]
 
             def fake_ollama(path, body=None, method=None, timeout=60):
@@ -3965,19 +4487,58 @@ url: http://example.com/a#b
                 return {}
             globals().update(local_models=lambda: dict(installed), ollama=fake_ollama)
             try:
-                for m in ("left:1b", "rec:4b", "gone:2b", "gemma4:12b"):
+                for m in ("left:1b", "rec:4b", "gone:2b", "gemma4:12b", "active:3b"):
                     mark_pulled(m)
                 update_state(lambda st: st.__setitem__("recommendation", {"model": "rec:4b", "status": "pending"}))
-                assert cleanup_pulled() == ["left:1b"], deleted      # crashed run's leftover
+                _progress["active_model"] = "active:3b"
+                ignore_model("active:3b")
+                assert "active:3b" in installed
+                _progress.clear()
+                assert sorted(cleanup_pulled()) == ["active:3b", "left:1b"], deleted      # crashed run's leftover + ignored
                 assert set(load_state()["pulled"]) == {"rec:4b", "gemma4:12b"}, load_state()["pulled"]
                 ignore_model("rec:4b")                                # ignored: deleted at once
-                assert deleted == ["left:1b", "rec:4b"] and "mine:7b" in installed and "gemma4:12b" in installed
+                assert deleted[-1] == "rec:4b" and sorted(deleted) == ["active:3b", "left:1b", "rec:4b"] and "mine:7b" in installed and "gemma4:12b" in installed
                 assert set(load_state()["pulled"]) == {"gemma4:12b"}   # in use by your apps: kept
             finally:
                 globals()["ollama"] = real_ollama
+            # Failed adopt must preserve pending recommendation and reject rollback_target.
+            update_state(lambda s: s.__setitem__("recommendation", {"model": "cand:7b", "status": "pending"}))
+            globals()["recreate_services"] = lambda *_a: ([], ["worker: container not found"])
+            assert run_adopt("cand:7b", "test") is True
+            st = load_state()
+            assert not st["adoptions"][0]["ok"] and st["recommendation"]["status"] == "pending"
+            assert rollback_target(st) is None
         finally:
             globals().update(real)
+        # Crash-looping container rejected by wait_healthy, synchronous _start lock check
+        real_find, real_cs = globals()["find_container"], globals()["container_state"]
+        polls = [0]
+
+        def crash_state(cid):
+            polls[0] += 1
+            return {"Running": True, "StartedAt": f"t{polls[0]}", "Pid": polls[0]}
+        globals().update(find_container=lambda s, running=False: "cid1", container_state=crash_state)
+        try:
+            configure(dict(CFG, adopt=dict(CFG["adopt"], health_timeout=0.05, settle_seconds=0)))
+            assert not wait_healthy("svc", sleep=lambda _: None)
+        finally:
+            globals().update(find_container=real_find, container_state=real_cs)
+        ev = threading.Event()
+
+        def fake_start_job(_locked=False):
+            try:
+                ev.wait(2)
+            finally:
+                _run_lock.release()
+        assert _start(fake_start_job)
+        assert not _start(lambda _locked=False: None)
+        ev.set()
+        while _run_lock.locked():
+            time.sleep(0.01)
+        _progress.clear()
     assert full_name("gemma4") == "gemma4:latest" and full_name("a/b:c") == "a/b:c"
+    assert split_ref("localhost:5000/org/embed") == ("localhost:5000/org/embed", "latest")
+    assert split_ref("localhost:5000/org/model:q4") == ("localhost:5000/org/model", "q4")
     assert norm_digest("sha256:ab") == "ab" and norm_digest("ab") == "ab"
 
     # --- state migration (home-server model-watch state -> v4)
@@ -4019,10 +4580,22 @@ url: http://example.com/a#b
     order = [f["name"] for f in sorted(fams, key=lambda f: f["rank"])]
     assert order[:len(DEFAULT_FAMILIES)] == DEFAULT_FAMILIES and order[-2:] == ["popular", "middle"], order
     assert "obscure" not in order and all("vision" in f["caps"] for f in fams if f["source"] == "ollama.com")
+    # o=newest interleaves brand-new models with popular ones
+    fams_new, _ = discover_families(lambda url: (200, {}, (
+        ('<li x-test-model><a href="/library/brandnew"></a><span x-test-pull-count>3K</span></li>' if "newest" in url
+         else '<li x-test-model><a href="/library/oldgiant"></a><span x-test-pull-count>9M</span></li>'
+              '<li x-test-model><a href="/library/older2"></a><span x-test-pull-count>5M</span></li>').encode())))
+    new_order = [f["name"] for f in sorted((f for f in fams_new if f["source"] == "ollama.com"), key=lambda f: f["rank"])]
+    assert new_order[:3] == ["oldgiant", "brandnew", "older2"], new_order
     assert parse_library_html("<html>nothing</html>") == []
     tags = parse_tags_html(page("ollama-tags.html"), "gemma4")
     assert tags == ["latest", "e4b", "12b", "12b-it-qat", "12b-it-q8_0", "12b-it-fp16", "27b"], tags
     assert plausible_tags(tags) == ["e4b", "12b", "12b-it-qat", "27b"]
+    assert plausible_tags(["7b-q8_0", "14b-q8_0"], budget_gb=9.5) == ["7b-q8_0"]
+    assert plausible_tags(["12b-it-q8_0", "12b-it-fp16"], budget_gb=24.0) == ["12b-it-q8_0", "12b-it-fp16"]
+    assert plausible_tags(["mini", "latest"]) == ["mini", "latest"]
+    assert size_rank("16x17b") == 272.0 and size_rank("500m") == 0.5 and size_rank("a3b") == 3.0
+    assert size_bucket("e4b") != size_bucket("4b")
     assert plausible_tags(["9b", "9b-nvfp4", "9b-fp8", "9b-mlx"]) == ["9b"]
     fit = {"size": int(8.1 * GIB), "size_vram": int(7.2 * GIB), "size_gb": 8.1, "vram_gb": 8.5,
            "gpu_pct": 89, "free_gb": 9.6}
@@ -4050,6 +4623,29 @@ url: http://example.com/a#b
     picked, seen, notes = discover(state, "h1", "gemma4:12b", fetch, man, limit=3)
     assert [c["model"] for c in picked] == ["gemma4:12b-it-qat", "qwen3.5:14b"], picked
     assert not notes
+    # Digest deduplication in-loop: installed alias must not clobber another variant in the same size bucket.
+    pages_alias = dict(pages)
+    pages_alias[f"{d['site']}/library/gemma4/tags"] = (
+        '<a href="/library/gemma4:12b"></a><a href="/library/gemma4:12b-it-q4_K_M"></a>'
+        '<a href="/library/gemma4:12b-it-qat"></a>')
+
+    def man_alias(name, tag):
+        if name == "gemma4" and tag in ("12b", "12b-it-q4_K_M"):
+            return ("d-gemma4-12b", int(8.1 * GIB))
+        return man(name, tag)
+    picked_al, seen_al, _ = discover(state, "h1", "gemma4:12b",
+                                     lambda u: (200, {}, pages_alias[u].encode()) if u in pages_alias else (404, {}, b""),
+                                     man_alias, limit=3, installed={"d-gemma4-12b": "gemma4:12b"})
+    assert picked_al[0]["model"] == "gemma4:12b-it-qat", (picked_al, seen_al)
+    assert any(s["model"] == "gemma4:12b-it-q4_K_M" and "same model" in s["skip"] for s in seen_al)
+    # A model present in `installed` under its own name must not be skipped as "same model as itself".
+    picked_self, _seen_self, _ = discover(state, "h1", "gemma4:12b", fetch, man, limit=3,
+                                          installed={"d-gemma4-12b": "gemma4:12b", "d-qwen3.5-14b": "qwen3.5:14b"})
+    assert "qwen3.5:14b" in [c["model"] for c in picked_self], picked_self
+    _p_ign, seen_ign, _ = discover({"ignored": {"qwen3.5:14b": "*"}, "intrinsic": {}, "results": {}},
+                                   "h1", "gemma4:12b", fetch, man, limit=3,
+                                   installed={"d-gemma4-12b": "gemma4:12b", "d-qwen3.5-14b": "qwen3.5:14b"})
+    assert {s["model"]: s["skip"] for s in seen_ign}.get("qwen3.5:14b") == "ignored", seen_ign
     d["per_family"] = 3     # several sizes per family
     picked, _seen, _n = discover(state, "h1", "gemma4:12b", fetch, man, limit=10)
     models = [c["model"] for c in picked]
@@ -4076,6 +4672,16 @@ url: http://example.com/a#b
     st_new["ollama_version"] = "0.40.13"
     picked, seen, _n = discover(st_new, "h1", "gemma4:12b", fetch_req, man, limit=3)
     assert "qwen3.5:14b" in [c["model"] for c in picked], picked
+    # model_requires uses cached config_digest without re-fetching manifest
+    req_calls = []
+
+    def fetch_cfg_cached(url):
+        req_calls.append(url)
+        if "/blobs/sha256:cached" in url:
+            return 200, {}, b'{"requires": "0.45.0"}'
+        return 404, {}, b""
+    assert model_requires("qwen3.5", "14b", fetch_cfg_cached, config_digest="sha256:cached") == "0.45.0"
+    assert len(req_calls) == 1
     # Remembered after a failed pull, retried once Ollama is updated.
     st_new["needs_ollama"] = {"x:1b@d": "0.40.13"}
     st_new["ollama_version"] = "0.40.10"
@@ -4091,50 +4697,69 @@ url: http://example.com/a#b
            _site_pages(lambda u: (200, {}, paged[u].encode()) if u in paged else (404, {}, b""), [])
            if u == lst]
     assert got == [(0, ["m1", "m2"]), (2, ["m3"])], got
-    # Hugging Face: most downloaded GGUF repos, one per base model, not too big.
+    # Hugging Face: most downloaded & trending GGUF repos (multiple pipelines + mmproj checks).
     d["hf_search"] = 5
     hf_list = [{"id": "a/vl-7B-GGUF", "downloads": 9000, "tags": ["base_model:quantized:org/VL-7B"]},
                {"id": "b/VL-7B-GGUF", "downloads": 8000, "tags": ["base_model:quantized:org/VL-7B"]},
                {"id": "c/huge-72B-GGUF", "downloads": 7000, "tags": []},
                {"id": "d/tiny-2b-gguf", "downloads": 50, "tags": []},
                {"id": "e/small-4B-GGUF", "downloads": 3000, "tags": []}]
+    hf_urls = []
 
     def fetch_hf(url):
         if url.startswith(d["hf_api"] + "/api/models?"):
-            assert "pipeline_tag=image-text-to-text" in url and "library=gguf" in url, url
-            return 200, {}, json.dumps(hf_list).encode()
+            hf_urls.append(url)
+            assert "library=gguf" in url, url
+            return 200, {}, json.dumps(hf_list if "image-text-to-text" in url and "sort=downloads" in url else []).encode()
         return fetch(url)
     fams = hf_families(fetch_hf, [])
-    assert [f["name"] for f in fams] == ["hf.co/a/vl-7B-GGUF", "hf.co/e/small-4B-GGUF"], fams
+    assert any("pipeline_tag=image-text-to-text" in u for u in hf_urls)
+    assert any("pipeline_tag=any-to-any" in u for u in hf_urls)
+    assert any("pipeline_tag=" not in u and "sort=trendingScore" in u for u in hf_urls)
+    assert [f["name"] for f in fams] == ["hf.co/a/vl-7B-GGUF", "hf.co/b/VL-7B-GGUF", "hf.co/e/small-4B-GGUF"], fams
     # Trending list too (a new model has few downloads); files checked first:
-    # a vision projector and a quantization Ollama can pull, else no download.
+    # mmproj does not pollute quant detection; unsupported quant (F32) skipped; Q8_0 works for 4B not 14B.
     def sib(*names):
         return [{"rfilename": n} for n in names]
+    assert hf_quants({"siblings": sib("m-Q8_0.gguf", "mmproj-Q4_0.gguf", "m-Q6_K_L.gguf")}) == (["Q8_0"], True)
     hf_pop = [{"id": "p/old-4B-GGUF", "downloads": 5000, "tags": [],
                "siblings": sib("old-4B-Q4_K_M.gguf", "mmproj-old-f16.gguf")},
               {"id": "p/noproj-4B-GGUF", "downloads": 4000, "tags": [], "siblings": sib("noproj-4B-Q4_K_M.gguf")},
-              {"id": "p/q8only-4B-GGUF", "downloads": 3000, "tags": [],
-               "siblings": sib("q8only-4B-Q8_0.gguf", "mmproj-q8only.gguf")}]
+              {"id": "p/f32only-4B-GGUF", "downloads": 3000, "tags": [],
+               "siblings": sib("f32only-4B-F32.gguf", "mmproj-f32only.gguf")},
+              {"id": "t/new-8B-GGUF", "downloads": 40, "tags": [],
+               "siblings": sib("new-8B-Q4_K_M.gguf", "mmproj-new.gguf")}]
     hf_trend = [{"id": "t/new-8B-GGUF", "downloads": 40, "tags": [],
                  "siblings": sib("new-8B-IQ4_XS.gguf", "new-8B-Q4_K_M.gguf", "mmproj-new-bf16.gguf")},
                 {"id": "p/old-4B-GGUF", "downloads": 5000, "tags": [], "siblings": []}]
 
     def fetch_two(url):
-        if "sort=downloads" in url:
+        if "sort=downloads" in url and "image-text-to-text" in url:
             return 200, {}, json.dumps(hf_pop).encode()
-        if "sort=trendingScore" in url:
+        if "sort=trendingScore" in url and "image-text-to-text" in url:
             assert "expand%5B%5D=siblings" in url, url
             return 200, {}, json.dumps(hf_trend).encode()
+        if "/api/models?" in url:
+            return 200, {}, b"[]"
         return 404, {}, b""
     fams = hf_families(fetch_two, [])
     assert [(f["name"], f["quants"]) for f in fams] == [
         ("hf.co/p/old-4B-GGUF", ["Q4_K_M"]), ("hf.co/t/new-8B-GGUF", ["Q4_K_M", "IQ4_XS"])], fams
-    sizes.update({"hf.co/a/vl-7B-GGUF:Q4_K_M": 4.5, "hf.co/e/small-4B-GGUF:IQ4_XS": 2.2})
+    sizes.update({"hf.co/a/vl-7B-GGUF:Q8_0": 7.4, "hf.co/a/vl-7B-GGUF:Q4_K_M": 4.5,
+                  "hf.co/e/small-4B-GGUF:Q8_0": 4.2, "hf.co/e/small-4B-GGUF:IQ4_XS": 2.2,
+                  "hf.co/b/VL-7B-GGUF:Q4_K_M": 4.5})
     d["per_family"] = 3
     picked, seen, _n = discover({"ignored": {}, "intrinsic": {}, "results": {}}, "h1", "gemma4:12b",
                                 fetch_hf, man, limit=20)
     models = [c["model"] for c in picked]
-    assert "hf.co/a/vl-7B-GGUF:Q4_K_M" in models and "hf.co/e/small-4B-GGUF:IQ4_XS" in models, models
+    assert "hf.co/a/vl-7B-GGUF:Q8_0" in models and "hf.co/e/small-4B-GGUF:Q8_0" in models, models
+    assert "hf.co/b/VL-7B-GGUF:Q4_K_M" not in models, models    # same base_model covered by a/vl-7B-GGUF
+    # When HF best quant is already evaluated, must NOT step down to worse quants on next run!
+    st_hf_done = {"ignored": {}, "intrinsic": {},
+                  "results": {"hf.co/t/new-8B-GGUF:Q4_K_M@d-hf.co/t/new-8B-GGUF-Q4_K_M": {"case_hash": "h1", "suites": {"s": {}}}}}
+    sizes.update({"hf.co/t/new-8B-GGUF:Q4_K_M": 5.0, "hf.co/t/new-8B-GGUF:IQ4_XS": 4.5})
+    picked_hf, _seen_hf, _ = discover(st_hf_done, "h1", "gemma4:12b", fetch_two, man, limit=40)
+    assert not any(c["model"].startswith("hf.co/t/new-8B-GGUF:") for c in picked_hf), picked_hf
     # Every family's first size before any family's second size.
     firsts = [c.get("nth", 0) for c in picked]
     assert firsts == sorted(firsts), picked
@@ -4151,7 +4776,8 @@ url: http://example.com/a#b
                                 man, limit=40)
     assert "hf.co/g/mid-20B-GGUF:Q3_K_M" in [c["model"] for c in picked], picked
     d["per_family"], d["hf_search"] = 1, 0
-    state["results"]["qwen3.5:14b@d-qwen3.5-14b"] = {"case_hash": "h1"}
+    state["results"]["qwen3.5:14b@d-qwen3.5-14b"] = {"case_hash": "h1", "suites": {"s": {"tasks": {"t": {"score": 50, "n": 1}}}}}
+    state["results"]["gemma4:e4b@d-gemma4-e4b"] = {"case_hash": "h1", "suites": {}}   # transient error: NOT skipped
     state["ignored"]["gemma4:12b-it-qat"] = "d-gemma4-12b-it-qat"
     picked, seen, _n = discover(state, "h1", "gemma4:12b", fetch, man, limit=3)
     assert [c["model"] for c in picked] == ["gemma4:e4b", "qwen3.5:4b"], picked
@@ -4175,11 +4801,26 @@ url: http://example.com/a#b
     picked, seen, _n = discover(st2, "h1", "gemma4:12b", fetch, man, limit=3)
     assert "qwen3.5:14b" not in [c["model"] for c in picked]
     assert any(x["model"] == "qwen3.5:14b" and "free VRAM" in x["skip"] for x in seen), seen
+    # Dynamic invalidation of structured intrinsic rejections when config changes
+    st_dyn = {"ignored": {}, "results": {}, "intrinsic": {
+        "x:1b@d1": {"kind": "capability", "capabilities": ["completion"], "reason": "does not read images"},
+        "y:9b@d2": {"kind": "vram", "fit": {"size": 8 * GIB, "size_vram": 8 * GIB, "vram_gb": 10.5},
+                    "num_ctx": 8192, "reason": "10.5 GB of VRAM, budget 9.5 GB"},
+    }}
+    assert skip_reason(st_dyn, "h1", "x:1b", "d1", GIB) == "does not read images"
+    assert skip_reason(st_dyn, "h1", "y:9b", "d2", GIB) is not None
+    configure(build_config({"ollama": {"num_ctx": 4096},
+                            "discovery": {"required_capabilities": ["completion"], "vram_budget_gb": 12.0}}, environ={}))
+    assert skip_reason(st_dyn, "h1", "x:1b", "d1", GIB) is None
+    assert skip_reason(st_dyn, "h1", "y:9b", "d2", GIB) is None
+    configure(build_config({}, environ={}))
     ceil = {}
     note_vram_ceiling(ceil, {"size": 8 * GIB, "size_vram": int(6.7 * GIB), "vram_gb": 6.7})
     assert ceil["vram_ceiling_gb"] == 6.7
     note_vram_ceiling(ceil, {"size": 7 * GIB, "size_vram": 7 * GIB, "vram_gb": 7.0})
-    assert ceil["vram_ceiling_gb"] == 7.0
+    assert ceil["vram_ceiling_gb"] == 7.0 and ceil["vram_max_fit_gb"] == 7.0
+    note_vram_ceiling(ceil, {"size": 14 * GIB, "size_vram": int(5.0 * GIB), "vram_gb": 5.0})
+    assert ceil["vram_ceiling_gb"] == 7.0    # offloaded huge model cannot poison ceiling below max_fit
     assert list(probe_tags("qwen3.5", ["14b", "99b"], man))[:2] == ["14b", "14b-it-qat"]
     # text-only users: no vision filter
     configure(build_config({"discovery": {"required_capabilities": ["completion"]}}, environ={}))
@@ -4223,6 +4864,21 @@ def serve():
                 log("scheduled run skipped: another one is in progress")
 
 
+_SECRET_KEY = re.compile(r"auth|token|secret|key|pass|cookie", re.I)
+
+
+def _redact_secrets(node):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if v and _SECRET_KEY.search(str(k)):
+                node[k] = "***"
+            elif isinstance(v, (dict, list)):
+                _redact_secrets(v)
+    elif isinstance(node, list):
+        for item in node:
+            _redact_secrets(item)
+
+
 def main():
     if "--selftest" in sys.argv:
         return selftest()
@@ -4240,6 +4896,12 @@ def main():
                 node = node[p]
             if node.get(path[-1]):
                 node[path[-1]] = "***"
+        _redact_secrets((shown.get("notify") or {}).get("webhook", {}).get("headers"))
+        for s in shown.get("suites") or []:
+            _redact_secrets(s.get("headers"))
+            _redact_secrets(s.get("env"))
+        for p in (shown.get("idle") or {}).get("probes") or []:
+            _redact_secrets(p.get("headers"))
         print(json.dumps(shown, indent=1, ensure_ascii=False))
         return 0
     if "--run" in sys.argv or "--dry-run" in sys.argv:

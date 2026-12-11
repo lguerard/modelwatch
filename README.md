@@ -103,19 +103,21 @@ A run (the 1st of the month at 04:00 by default):
 3. **Counts the cases** of every suite (a *dry run*: no model called).
 4. **Discovers candidates**: your extra models and your current family
    first, then curated families, then ollama.com (`search_page_count`
-   pages of each list, most pulled first, at least `min_pulls`) interleaved
-   with GGUF repositories on Hugging Face that Ollama can pull
+   pages of newest and popular interleaved, at least `min_pulls`)
+   interleaved with GGUF repositories on Hugging Face that Ollama can pull
    (`hf.co/<repo>:<quant>`): the most downloaded (at least
-   `hf_min_downloads`) and the trending ones, so new models are seen
-   before they are popular (`hf_search`, one per base model; a repository
-   needs one of `hf_quants` and, when vision is required, an `mmproj`
-   projector, checked from its file list before any download). The size comes from
-   the registry manifest; a model must weigh at most `vram_budget_gb` − 1 GB
-   and `max_download_gb`. `max_candidates` per run, different models first:
-   every family's biggest size before any second size (up to `per_family`
-   sizes). Already-scored ones (same digest, same cases), ignored ones and
-   models that did not fit before are skipped; the log says why each one
-   was set aside.
+   `hf_min_downloads`) and the trending ones across text and multimodal
+   pipelines, so new models are seen before they are popular (`hf_search`,
+   up to 3 uploaders per base model; a repository needs one of `hf_quants`
+   and, when vision is required, an `mmproj` projector, checked from its
+   file list before any download). The size comes from the registry
+   manifest; a model must weigh at most `vram_budget_gb` minus context
+   headroom and `max_download_gb`. `max_candidates` per run, different
+   models first: every family's biggest size before any second size (up to
+   `per_family` sizes). Already-scored ones (same digest, same cases),
+   ignored ones, models already installed under another tag, and models
+   that did not fit before are skipped; the log says why each one was set
+   aside.
    Models that need a newer Ollama than yours are skipped before any
    download (the next ones take their place) and you are told to update;
    they are tried again once Ollama is updated.
@@ -127,8 +129,9 @@ A run (the 1st of the month at 04:00 by default):
 6. **Scores the current model** on the same cases (cached while its digest
    and the cases do not change).
 7. **Decides.** Each suite's score is the mean of its tasks; the total is
-   the suites' mean, weighted by `weight`. A candidate is compared only on
-   the tasks both models have scored, and is **recommended** if:
+   the suites' mean, weighted by `weight`. A candidate is compared on the
+   tasks both models have scored, is rejected if it fails or errors on any
+   task the current model scored, and is **recommended** if:
    - it fits 100 % on the GPU (`require_full_gpu`) within the budget;
    - its total is at least `min_improvement` points higher (5);
    - it drops more than `max_regression` points (3) on **no** task;
@@ -161,7 +164,7 @@ ollama:
   num_ctx: 8192              # your apps' context window: the fit is measured with it
   embed_models: [nomic-embed-text]   # loaded but not "busy", never candidates
   gpu_memory:                # where nvidia-smi runs, to measure the VRAM really used
-    mode: auto               # auto (local if present) | local | docker | none (Ollama's /api/ps only)
+    mode: auto               # auto (local if present, else docker if container is set) | local | docker | none
     container: {project: ollama, service: ollama}   # for docker: a name, {project, service} or {labels}
   speed_prompt: Describe, step by step and in one paragraph, how to make pancake batter.
 
@@ -177,8 +180,8 @@ discovery:
   min_pulls: 2000
   hf_search: 60              # Hugging Face GGUF repositories looked at (0 = off)
   hf_min_downloads: 1000
-  hf_quants: [Q4_K_M, UD-Q4_K_XL, Q4_K_S, IQ4_XS, Q4_0, UD-Q3_K_XL, Q3_K_L, Q3_K_M, IQ3_M, IQ3_XXS]
-                             # first one that fits is used: 3 bits only if no 4-bit file fits
+  hf_quants: [Q8_0, UD-Q6_K_XL, Q6_K, UD-Q5_K_XL, Q5_K_M, Q5_K_S, Q4_K_M, UD-Q4_K_XL, Q4_K_L, Q4_K_S, IQ4_NL, IQ4_XS, Q4_0, UD-Q3_K_XL, Q3_K_L, Q3_K_M, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, UD-Q2_K_XL]
+                             # first one that fits is used: highest precision first, smaller quants when needed
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
   vram_budget_gb: 9.5
   max_download_gb: 12

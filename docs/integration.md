@@ -32,7 +32,7 @@ plug in: a script run with `docker exec`, an HTTP endpoint, or the built-in
 | `tasks` | **required** | One entry per task of your app (any names: they are shown as they are, or through the suite's `task_labels`). |
 | `tasks.*.score` | **required** | 0 to 100, higher is better. Usually the mean of the cases' scores. Clamped to 0–100. |
 | `tasks.*.n` | recommended (default 1) | Number of cases scored. |
-| `tasks.*.failed` | optional (default 0) | Cases that errored (timeout, unreadable answer…). A task whose cases **all** failed is left out of the comparison, so a crash never passes for a bad score. |
+| `tasks.*.failed` | optional (default 0) | Cases that errored (timeout, unreadable answer…). A task whose cases **all** failed on the current model is left out of the comparison; a candidate that fails all cases on a task the current model scored is rejected. |
 | `tasks.*.notes` | optional | Up to 20 short strings, shown as a tooltip in the interface: put the worst cases there. |
 | `cases_hash` | recommended | Any string that changes when your cases change (hash of their ids and expected values). modelwatch caches a model's result per digest **and** case hash: while neither changes, the current model is not re-scored and a candidate is not re-tested. |
 | `eval_tokens_per_s` | optional | Informative. |
@@ -48,14 +48,16 @@ Two other answers are understood:
 
 `skipped` is not a failure (the suite is simply left out of the comparison,
 for every model of the run). `error` is shown as such. A container that is
-not running, or an HTTP endpoint that does not answer at all, counts as
-`skipped`. For `exec` suites, modelwatch reads **the last line of stdout that
-is a JSON object**, so your script can log freely before it.
+not running, or an HTTP endpoint that cannot be reached, counts as
+`skipped`; an HTTP request that times out counts as `error`. For `exec`
+suites, modelwatch reads **the last line of stdout that is a JSON object**,
+so your script can log freely before it.
 
 How the suites are combined: each suite's score is the mean of its tasks;
 the total is the mean of the suites, weighted by their `weight` (1 by
-default). A candidate is compared with the current model **only on the tasks
-both have scored**, and must not drop more than `decision.max_regression`
+default). A candidate is compared with the current model on the tasks
+both have scored, is rejected if it fails or errors on any task the
+current model scored, and must not drop more than `decision.max_regression`
 points on any of them.
 
 ## The dry run

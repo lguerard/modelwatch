@@ -18,6 +18,7 @@ Configuration (all optional)::
       exclude_inbox: true            # skip documents still tagged as inbox
       exclude_tags: ["paperless-gpt%"]   # SQL ILIKE patterns
       min_age_days: 0                # only documents added at least N days ago
+      sample: stable                 # stable (hash order, cache-friendly) or recent (newest first)
       prompt_language: en            # en or fr (default: ui.language)
 
 Tasks: ``metadata`` (title, tags, correspondent, type, date) and ``ocr``.
@@ -166,12 +167,16 @@ def paperless_cases(api, suite):
     patterns = [patterns] if isinstance(patterns, str) else list(patterns or [])
     conds += [f"name ILIKE {_sql_str(p)}" for p in patterns]
     excluded = f"SELECT id FROM documents_tag WHERE {' OR '.join(conds) or 'FALSE'}"
+    not_excluded = f"AND NOT EXISTS (SELECT 1 FROM documents_document_tags x WHERE x.document_id = d.id AND x.tag_id IN ({excluded}))"
     # Reviewed = out of the inbox (inbox tag removed): no age condition by
     # default, a freshly imported library must work too.
     days = int(suite.get("min_age_days") or 0)
     age = f"d.added < now() - interval '{days} days'" if days > 0 else "TRUE"
+    sample = str(suite.get("sample") or "stable").lower()
+    order_inner = "d.added DESC, d.id DESC" if sample == "recent" else "md5(d.id::text), d.id"
+    order_outer = "t.added DESC, t.id DESC" if sample == "recent" else "t.id"
     meta = psql_json(api, suite, f"""
-SELECT coalesce(json_agg(t ORDER BY t.added DESC, t.id DESC), '[]') FROM (
+SELECT coalesce(json_agg(t ORDER BY {order_outer}), '[]') FROM (
   SELECT d.id, d.title, left(d.content, 6000) AS content, to_char(d.created, 'YYYY-MM-DD') AS created,
          c.name AS correspondent, dt.name AS document_type, d.added,
          (SELECT json_agg(tg.name ORDER BY tg.name) FROM documents_document_tags x
@@ -182,22 +187,30 @@ SELECT coalesce(json_agg(t ORDER BY t.added DESC, t.id DESC), '[]') FROM (
   WHERE {age} {alive} AND length(coalesce(d.content, '')) >= 100
     AND (d.correspondent_id IS NOT NULL OR d.document_type_id IS NOT NULL
          OR EXISTS (SELECT 1 FROM documents_document_tags x WHERE x.document_id = d.id))
-    AND NOT EXISTS (SELECT 1 FROM documents_document_tags x WHERE x.document_id = d.id AND x.tag_id IN ({excluded}))
-  ORDER BY d.added DESC, d.id DESC LIMIT {max_cases}
+    {not_excluded}
+  ORDER BY {order_inner} LIMIT {max_cases}
 ) t;""") or []
     ocr = psql_json(api, suite, f"""
-SELECT coalesce(json_agg(t ORDER BY t.added DESC, t.id DESC), '[]') FROM (
+SELECT coalesce(json_agg(t ORDER BY {order_outer}), '[]') FROM (
   SELECT d.id, d.filename, d.mime_type, left(d.content, 6000) AS content, d.added
   FROM documents_document d
   WHERE {age} {alive} AND d.mime_type IN ('image/jpeg', 'image/png') AND d.filename IS NOT NULL
     AND length(coalesce(d.content, '')) >= 50
-  ORDER BY d.added DESC, d.id DESC LIMIT {int(min(ocr_max, max_cases))}
+    {not_excluded}
+  ORDER BY {order_inner} LIMIT {int(min(ocr_max, max_cases))}
 ) t;""") or []
     vocab = psql_json(api, suite, f"""
 SELECT json_build_object(
-  'tags', (SELECT coalesce(json_agg(name ORDER BY name), '[]') FROM documents_tag WHERE id NOT IN ({excluded})),
-  'correspondents', (SELECT coalesce(json_agg(name ORDER BY name), '[]') FROM documents_correspondent),
-  'types', (SELECT coalesce(json_agg(name ORDER BY name), '[]') FROM documents_documenttype));""") or {}
+  'tags', (SELECT coalesce(json_agg(name ORDER BY cnt DESC, name ASC), '[]') FROM (
+    SELECT tg.name, count(x.document_id) AS cnt FROM documents_tag tg
+    LEFT JOIN documents_document_tags x ON x.tag_id = tg.id
+    WHERE tg.id NOT IN ({excluded}) GROUP BY tg.id, tg.name) s),
+  'correspondents', (SELECT coalesce(json_agg(name ORDER BY cnt DESC, name ASC), '[]') FROM (
+    SELECT c.name, count(d.id) AS cnt FROM documents_correspondent c
+    LEFT JOIN documents_document d ON d.correspondent_id = c.id GROUP BY c.id, c.name) s),
+  'types', (SELECT coalesce(json_agg(name ORDER BY cnt DESC, name ASC), '[]') FROM (
+    SELECT dt.name, count(d.id) AS cnt FROM documents_documenttype dt
+    LEFT JOIN documents_document d ON d.document_type_id = dt.id GROUP BY dt.id, dt.name) s));""") or {}
     meta_cases = [{"id": f"doc-{r['id']}", "content": r["content"],
                    "expected": {"title": r["title"], "tags": r.get("tags") or [],
                                 "correspondent": r["correspondent"], "document_type": r.get("document_type"),
@@ -216,6 +229,9 @@ def prepare(suite, api):
         meta, ocr, vocab = paperless_cases(api, suite)
     except RuntimeError as exc:
         return {"skipped": str(exc)}
+    if ocr and not api.find_container(suite.get("web_container") or "paperless"):
+        api.log(f"{suite.get('label') or suite['name']}: {texts['down']} (OCR skipped)")
+        ocr = []
     # Same hash as model-watch's: a state carried over keeps its cache.
     blob = json.dumps({"m": meta, "o": ocr, "v": vocab}, sort_keys=True, ensure_ascii=False, default=str)
     return {"metadata": meta, "ocr": ocr, "vocab": vocab, "counts": {"metadata": len(meta), "ocr": len(ocr)},
