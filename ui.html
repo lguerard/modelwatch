@@ -426,8 +426,12 @@ function renderRunning() {
     ${r.log?.length ? `<pre>${esc(r.log.join("\n"))}</pre>` : ""}</div>` : "";
 }
 
-function findCandidate(model) {
-  for (const run of data.runs || []) for (const c of run.candidates || []) if (c.model === model) return c;
+function findCandidate(model, runId) {
+  const runs = data.runs || [];
+  const preferred = runId ? runs.find((r) => r.id === runId) : null;
+  for (const run of preferred ? [preferred, ...runs.filter((r) => r !== preferred)] : runs) {
+    for (const c of run.candidates || []) if (c.model === model) return c;
+  }
   return null;
 }
 
@@ -436,7 +440,7 @@ function renderRec() {
   const adopt = data.config.adopt.enabled;
   let html = "";
   if (rec) {
-    const c = findCandidate(rec.model);
+    const c = findCandidate(rec.model, rec.run);
     const cmp = c?.compare;
     const chips = cmp ? suiteNames().filter((n) => cmp.suites?.[n]).map((n) => `<span class="chip">${esc(suiteLabel(n))} <b class="${cls(cmp.suites[n].delta)}">${sgn(cmp.suites[n].delta)}</b></span>`).join("") : "";
     const facts = c ? `<span class="chip">${esc(T.speed)} <b>${num(c.speed?.tokens_per_s, 0)} tok/s</b></span><span class="chip">${esc(T.vram)} <b>${num(c.fit?.vram_gb)} ${T.gb}</b></span><span class="chip"><b>${num(c.fit?.gpu_pct, 0)} %</b> ${esc(T.gpu)}</span>` : "";
