@@ -270,7 +270,7 @@ def run(tmp, procs):
     p = subprocess.run(mw + ["--check-config"], env=env, capture_output=True, text=True)
     shown = json.loads(p.stdout[p.stdout.find("{"):])
     check(p.returncode == 0 and shown["secret"] == "***", "--check-config validates and hides the secret")
-    check(shown["suites"][0]["headers"]["Authorization"] == "Bearer e2e-token", "${ENV} expanded in suite headers")
+    check(shown["suites"][0]["headers"]["Authorization"] == "***", "--check-config redacts suite auth headers")
 
     print("dry run")
     code, out, _p = cli("--dry-run")
