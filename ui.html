@@ -62,12 +62,15 @@ header {
 .btn svg { width: 15px; height: 15px; flex: none; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .btn.primary:hover { filter: brightness(1.07); }
+.btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
+.btn.danger:hover { border-color: var(--bad); background: var(--bad-soft); }
 .btn.ghost { background: transparent; box-shadow: none; border-color: transparent; color: var(--muted); }
 .btn.ghost:hover { background: var(--line-2); color: var(--text); }
 .btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
 
 .section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; margin: 22px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .section-title small { text-transform: none; letter-spacing: 0; font-weight: 450; color: var(--faint); font-size: 12px; }
+.section-title .act-link { border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; cursor: pointer; padding: 0; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; box-shadow: var(--shadow); }
 .card + .card { margin-top: 10px; }
 .mono { font-family: var(--mono); }
@@ -131,19 +134,22 @@ header {
 .table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; padding: 0 8px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
 .table td { padding: 9px 8px; border-bottom: 1px solid var(--line-2); vertical-align: top; font-variant-numeric: tabular-nums; }
 .table tr:last-child td { border-bottom: 0; }
+.table tr.cand-row { cursor: pointer; }
+.table tr.cand-row:hover td { background: var(--panel-2); }
+.table tr.cand-exp td { background: var(--panel-2); padding: 10px 12px; }
 .table .m { font-family: var(--mono); font-weight: 600; word-break: break-all; }
 .table .num { text-align: right; white-space: nowrap; }
 .table .why { color: var(--muted); font-size: 12px; margin-top: 3px; }
 .pill { display: inline-block; font: 600 10.5px/1 system-ui, sans-serif; letter-spacing: .03em; text-transform: uppercase; padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
 .pill.recommended, .pill.ok { background: var(--ok-soft); color: var(--ok); }
 .pill.rejected, .pill.failed { background: var(--bad-soft); color: var(--bad); }
-.pill.no_winner, .pill.dry, .pill.neutral { background: var(--line-2); color: var(--muted); }
+.pill.no_winner, .pill.dry, .pill.cancelled, .pill.neutral { background: var(--line-2); color: var(--muted); }
 .pill.running, .pill.info { background: var(--info-soft); color: var(--info); }
 .pill.skipped, .pill.warn { background: var(--warn-soft); color: var(--warn); }
 .gpu { display: inline-flex; align-items: center; gap: 6px; }
 .gpu .meter { width: 38px; }
 .cands-cards { display: none; }
-.cand { border-top: 1px solid var(--line-2); padding: 11px 0; }
+.cand { border-top: 1px solid var(--line-2); padding: 11px 0; cursor: pointer; }
 .cand:first-child { border-top: 0; padding-top: 0; }
 .cand:last-child { padding-bottom: 0; }
 .cand .row1 { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
@@ -152,6 +158,14 @@ header {
 .cand .grid div { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 7px; font-size: 11.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cand .grid b { display: block; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
 .cand .why { color: var(--muted); font-size: 12px; margin-top: 7px; }
+.cand-detail { margin-top: 10px; display: grid; gap: 8px; }
+.cand-detail .apps { margin-top: 0; }
+.cand-detail .facts { margin-top: 0; justify-content: space-between; align-items: center; }
+.test-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+.test-bar input { flex: 1; min-width: 180px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 0 10px; font: 12.5px var(--mono); }
+.ign-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.ign-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px 5px 10px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line); font: 12.5px var(--mono); }
+.ign-chip button { border: 0; background: none; color: var(--accent); font: inherit; font-family: inherit; font-weight: 600; cursor: pointer; padding: 0 2px; }
 
 .runs { padding: 0; overflow: hidden; }
 .run { border-top: 1px solid var(--line-2); }
@@ -206,6 +220,7 @@ header {
 <svg width="0" height="0" style="position:absolute">
   <defs>
     <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0M3 3l18 18"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
@@ -227,7 +242,10 @@ header {
   <div id="running"></div>
   <div id="rec"></div>
   <div id="inc"></div>
+  <div id="candsHead"></div>
+  <div id="testPanel"></div>
   <div id="cands"></div>
+  <div id="ignored"></div>
   <div id="runs"></div>
   <div id="schedPanel"></div>
   <div class="foot" id="foot"></div>
@@ -243,11 +261,13 @@ const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
 const I18N = {
   en: {
     run: "Run now", run_sm: "Run", running: "Running…", loading: "Loading…",
+    stop: "Stop", stopping: "Stopping…", t_cancel: "Stopping run…",
     sub: (a, b) => `Last run ${a} · next ${b}`, never: "never", now: "just now",
     min: (n) => `${n} min ago`, h: (n) => `${n} h ago`, d: (n) => `${n} d ago`,
     unreachable: "Server unreachable: ", ollama_down: "Ollama unreachable",
     ollama_down_t: (u) => `${u} does not answer. Runs will wait for it.`,
     diverge: "Your apps do not all use the same model",
+    site_warn: "ollama.com discovery warning",
     rec: "Recommendation", rec_vs: (m, a, b) => `vs ${m}: ${a} → ${b}`, pts: "points overall",
     adopt: "Adopt", ignore: "Ignore", rollback: (m) => `Back to ${m}`, rollback_t: "Undo the last switch",
     rollback_help: (m, d, n) => `${m} was adopted ${d}. Going back stays possible for ${n} days.`,
@@ -257,12 +277,15 @@ const I18N = {
     confirm_rollback: (m, t) => `Go back to ${m} for ${t}?`,
     t_run: "Run started", t_adopt: (m) => `Switching to ${m}`, t_ignore: (m) => `${m} ignored`, t_rollback: (m) => `Going back to ${m}`,
     inc: "Current model", inc_none: "Not evaluated yet: it will be at the next run.", inc_unknown: "unknown — set current_model",
-    total: "total", speed: "speed", vram: "VRAM", gpu: "on GPU", load: "load", weight: (w) => `×${w}`,
+    total: "total", speed: "speed", prompt_speed: "prompt", avg_s: "s/case", vram: "VRAM", gpu: "on GPU", load: "load", weight: (w) => `×${w}`,
+    confirmed: "confirmed",
     skipped: "not evaluated", cands: "Candidates", cands_of: (d) => `run of ${d}`, no_cands: "No candidate evaluated yet.",
+    test_btn: "Test a model", test_ph: "e.g. qwen3.5:14b or hf.co/org/repo:Q4_K_M", test_go: "Test", t_test: (m) => `Testing ${m}`,
+    ignored: "Ignored models", unignore: "Unignore", t_unignore: (m) => `${m} unignored`,
     th_model: "Model", th_gpu: "GPU", th_total: "Total", th_verdict: "Verdict",
     v: { recommended: "recommended", rejected: "rejected", current: "current" },
     runs: "Recent runs", no_runs: "No run yet.",
-    status: { running: "running", recommended: "recommendation", no_winner: "nothing better", skipped: "skipped", failed: "failed", dry: "dry run" },
+    status: { running: "running", recommended: "recommendation", no_winner: "nothing better", skipped: "skipped", failed: "failed", cancelled: "cancelled", dry: "dry run" },
     trig: { schedule: "scheduled", manual: "manual", cli: "command line", start: "on start" },
     phase: { starting: "Starting", waiting_gpu: "Waiting for the GPU", counting: "Counting the cases", discovery: "Looking for candidates",
              incumbent: "Scoring the current model", evaluating: "Evaluating", download: "Downloading", vram: "Measuring VRAM",
@@ -281,11 +304,13 @@ const I18N = {
   },
   fr: {
     run: "Lancer maintenant", run_sm: "Lancer", running: "En cours…", loading: "Chargement…",
+    stop: "Arrêter", stopping: "Arrêt…", t_cancel: "Arrêt du passage…",
     sub: (a, b) => `Dernier passage ${a} · prochain ${b}`, never: "jamais", now: "à l'instant",
     min: (n) => `il y a ${n} min`, h: (n) => `il y a ${n} h`, d: (n) => `il y a ${n} j`,
     unreachable: "Serveur injoignable : ", ollama_down: "Ollama injoignable",
     ollama_down_t: (u) => `${u} ne répond pas. Les passages l'attendront.`,
     diverge: "Tes applications n'utilisent pas toutes le même modèle",
+    site_warn: "Alerte découverte ollama.com",
     rec: "Recommandation", rec_vs: (m, a, b) => `contre ${m} : ${a} → ${b}`, pts: "pts au total",
     adopt: "Adopter", ignore: "Ignorer", rollback: (m) => `Revenir à ${m}`, rollback_t: "Annuler la dernière adoption",
     rollback_help: (m, d, n) => `${m} a été adopté ${d}. Le retour reste possible ${n} jours.`,
@@ -295,12 +320,15 @@ const I18N = {
     confirm_rollback: (m, t) => `Revenir à ${m} pour ${t} ?`,
     t_run: "Passage lancé", t_adopt: (m) => `Adoption de ${m} lancée`, t_ignore: (m) => `${m} ignoré`, t_rollback: (m) => `Retour à ${m} lancé`,
     inc: "Modèle en place", inc_none: "Pas encore évalué : il le sera au prochain passage.", inc_unknown: "inconnu — renseigne current_model",
-    total: "total", speed: "vitesse", vram: "VRAM", gpu: "sur le GPU", load: "chargement", weight: (w) => `×${w}`,
+    total: "total", speed: "vitesse", prompt_speed: "prompt", avg_s: "s/cas", vram: "VRAM", gpu: "sur le GPU", load: "chargement", weight: (w) => `×${w}`,
+    confirmed: "confirmé",
     skipped: "non évaluée", cands: "Candidats", cands_of: (d) => `passage du ${d}`, no_cands: "Aucun candidat évalué pour l'instant.",
+    test_btn: "Tester un modèle", test_ph: "ex. qwen3.5:14b ou hf.co/org/repo:Q4_K_M", test_go: "Tester", t_test: (m) => `Test de ${m} lancé`,
+    ignored: "Modèles ignorés", unignore: "Rétablir", t_unignore: (m) => `${m} rétabli`,
     th_model: "Modèle", th_gpu: "GPU", th_total: "Total", th_verdict: "Verdict",
     v: { recommended: "recommandé", rejected: "rejeté", current: "en place" },
     runs: "Derniers passages", no_runs: "Aucun passage pour l'instant.",
-    status: { running: "en cours", recommended: "recommandation", no_winner: "rien de mieux", skipped: "sauté", failed: "échec", dry: "à blanc" },
+    status: { running: "en cours", recommended: "recommandation", no_winner: "rien de mieux", skipped: "sauté", failed: "échec", cancelled: "annulé", dry: "à blanc" },
     trig: { schedule: "programmé", manual: "manuel", cli: "ligne de commande", start: "au démarrage" },
     phase: { starting: "Démarrage", waiting_gpu: "Attente du GPU", counting: "Comptage des cas", discovery: "Recherche des candidats",
              incumbent: "Évaluation du modèle en place", evaluating: "Évaluation", download: "Téléchargement", vram: "Mesure de la VRAM",
@@ -329,6 +357,8 @@ const presetOf = (spec) => PRESETS.find(([v]) => sameSpec(v, spec));
 
 let data = null, timer = null, busyLocal = false;
 let schedOpen = false, schedChoice = null, schedCustom = "";
+const expandedCands = new Set();
+let testOpen = false, testDraft = "";
 
 const num = (x, d = 1) => x == null ? "—" : Number(x).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 const sgn = (x) => x == null ? "—" : (x >= 0 ? "+" : "−") + num(Math.abs(x));
@@ -417,12 +447,16 @@ function renderBanners() {
   const b = [];
   if (!data.ollama_up) b.push(`<div class="banner bad">${icon("plug")}<div class="t"><b>${esc(T.ollama_down)}</b><span>${esc(T.ollama_down_t(data.ollama_url))}</span></div></div>`);
   if (data.divergence?.length) b.push(`<div class="banner warn">${icon("warn")}<div class="t"><b>${esc(T.diverge)}</b><span class="mono">${data.divergence.map(esc).join(" · ")}</span></div></div>`);
+  if (data.site_warning) b.push(`<div class="banner warn">${icon("warn")}<div class="t"><b>${esc(T.site_warn)}</b><span>${esc(data.site_warning)}</span></div></div>`);
   $("#banners").innerHTML = b.join("");
 }
 
 function renderRunning() {
   const r = data.running;
-  $("#running").innerHTML = r ? `<div class="card running"><div class="head"><span class="spin"></span><div><b>${esc(T.phase[r.phase] || r.phase || T.running)}</b>${r.detail ? `<div class="muted mono" style="font-size:12px;word-break:break-all">${esc(r.detail)}</div>` : ""}</div></div>
+  const cancelBtn = r && r.phase !== "adopt" && r.phase !== "rollback"
+    ? `<button type="button" class="btn sm" style="margin-left:auto" data-cancel="1" ${r.cancelling || busyLocal ? "disabled" : ""}>${icon("stop")}${esc(r.cancelling ? T.stopping : T.stop)}</button>`
+    : "";
+  $("#running").innerHTML = r ? `<div class="card running"><div class="head"><span class="spin"></span><div><b>${esc(T.phase[r.phase] || r.phase || T.running)}</b>${r.detail ? `<div class="muted mono" style="font-size:12px;word-break:break-all">${esc(r.detail)}</div>` : ""}</div>${cancelBtn}</div>
     ${r.log?.length ? `<pre>${esc(r.log.join("\n"))}</pre>` : ""}</div>` : "";
 }
 
@@ -495,24 +529,79 @@ function gpuCell(c) {
   return `<span class="gpu">${meter(c.fit.gpu_pct, c.fit.gpu_pct < 100)}${num(c.fit.vram_gb)} ${T.gb}</span>`;
 }
 
+const fullName = (m) => { const s = String(m || ""); return !s ? "" : s.split("/").pop().includes(":") ? s : `${s}:latest`; };
+
+function renderTestPanel() {
+  const el = $("#testPanel");
+  if (!testOpen) { el.innerHTML = ""; return; }
+  el.innerHTML = `<form class="card test-bar" id="testForm"><input id="testInput" placeholder="${esc(T.test_ph)}" value="${esc(testDraft)}" autocomplete="off"><button type="submit" class="btn sm primary" id="testSubmit" ${busy() || !data?.ollama_up ? "disabled" : ""}>${esc(T.test_go)}</button></form>`;
+}
+
+function candPromptTps(c) {
+  if (c.speed?.prompt_tokens_per_s != null) return c.speed.prompt_tokens_per_s;
+  const vals = Object.values(c.suites || {}).map((s) => s?.prompt_tokens_per_s).filter((x) => x != null);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+}
+
+function candTaskDetail(c) {
+  const sc = suiteScores(c);
+  const blocks = suiteNames().filter((n) => c.suites?.[n]).map((n) => {
+    const raw = c.suites[n];
+    const w = suiteCfg(n).weight;
+    const head = `${esc(suiteLabel(n))}${w !== 1 ? `<em>${esc(T.weight(w))}</em>` : ""}`;
+    if (!raw.tasks) return `<div class="app"><h4><b>${head}</b><span>—</span></h4><div class="skip">${esc(raw.skipped || raw.error || T.skipped)}</div></div>`;
+    const mean = sc[n]?.mean;
+    const rows = Object.entries(raw.tasks).map(([t, v]) => {
+      const d = c.compare?.tasks?.[`${n}/${t}`];
+      const dl = d != null ? ` <small class="${cls(d)}">${sgn(d)}</small>` : "";
+      const sec = v.avg_seconds != null ? `<small class="faint"> · ${num(v.avg_seconds)} s</small>` : "";
+      return `<div class="task" title="${esc((v.notes || []).join("\n"))}"><span class="name">${esc(taskLabel(n, t))}</span>${meter(v.score)}<span class="val">${num(v.score, 0)}${dl}${sec}</span></div>`;
+    }).join("");
+    return `<div class="app"><h4><b>${head}</b><span>${num(mean, 1)}</span></h4>${rows}</div>`;
+  }).join("");
+  const ptps = candPromptTps(c);
+  const meta = [
+    ptps != null ? `<span>${esc(T.prompt_speed)} <b>${num(ptps, 0)} tok/s</b></span>` : "",
+    c.fit?.load_s != null ? `<span>${esc(T.load)} <b>${num(c.fit.load_s)} s</b></span>` : "",
+    c.confirmed ? `<span class="pill info">${esc(T.confirmed)}</span>` : "",
+  ].filter(Boolean).join("");
+  const canAct = fullName(c.model) !== fullName(data.incumbent?.model);
+  const acts = canAct ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${data.config.adopt.enabled ? `<button type="button" class="btn sm primary" data-adopt="${esc(c.model)}" ${busy() ? "disabled" : ""}>${icon("check")}${esc(T.adopt)}</button>` : ""}<button type="button" class="btn sm" data-ignore="${esc(c.model)}">${icon("mute")}${esc(T.ignore)}</button></div>` : "";
+  return `<div class="cand-detail">${blocks ? `<div class="apps">${blocks}</div>` : ""}<div class="facts"><div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">${meta}</div>${acts}</div></div>`;
+}
+
 function renderCands() {
   const run = (data.runs || []).find((r) => r.candidates?.length);
-  if (!run) { $("#cands").innerHTML = `<div class="section-title">${esc(T.cands)}</div><div class="card empty">${esc(T.no_cands)}</div>`; return; }
+  $("#candsHead").innerHTML = `<div class="section-title"><span>${esc(T.cands)}${run ? ` <small>${esc(T.cands_of(day(run.started)))}</small>` : ""}</span><button type="button" class="act-link" id="testToggle">${esc(T.test_btn)}</button></div>`;
+  if (!run) { $("#cands").innerHTML = `<div class="card empty">${esc(T.no_cands)}</div>`; return; }
   const cs = run.candidates;
   const names = suiteNames();
   const head = [T.th_model, T.th_gpu, "tok/s", T.th_total, ...names.map((n) => short(suiteLabel(n))), T.th_verdict];
-  const rows = cs.map((c) => `<tr><td><div class="m">${esc(c.model)}</div><div class="why">${esc(c.reason || "")}</div></td>
+  const rows = cs.map((c) => {
+    const open = expandedCands.has(c.model);
+    const main = `<tr data-toggle-cand="${esc(c.model)}" style="cursor:pointer" aria-expanded="${open}"><td><div class="m">${esc(c.model)}${c.confirmed ? ` <span class="pill info">${esc(T.confirmed)}</span>` : ""}</div><div class="why">${esc(c.reason || "")}</div></td>
       <td>${gpuCell(c)}</td><td class="num">${num(c.speed?.tokens_per_s, 0)}</td>
       <td class="num"><b>${num(c.compare?.total ?? c.total)}</b>${c.compare ? `<div class="${cls(c.compare.delta)}" style="font-size:11px">${sgn(c.compare.delta)}</div>` : ""}</td>
-      ${names.map((n) => `<td class="num">${suiteCell(c, n)}</td>`).join("")}<td>${verdictPill(c)}</td></tr>`).join("");
-  const cards = cs.map((c) => `<div class="cand"><div class="row1"><span class="m">${esc(c.model)}</span>${verdictPill(c)}</div>
+      ${names.map((n) => `<td class="num">${suiteCell(c, n)}</td>`).join("")}<td>${verdictPill(c)}</td></tr>`;
+    return open ? `${main}<tr class="cand-row-detail"><td colspan="${head.length}" style="border-top:0;padding-top:2px">${candTaskDetail(c)}</td></tr>` : main;
+  }).join("");
+  const cards = cs.map((c) => {
+    const open = expandedCands.has(c.model);
+    return `<div class="cand" data-toggle-cand="${esc(c.model)}" aria-expanded="${open}"><div class="row1"><span class="m">${esc(c.model)}${c.confirmed ? ` <span class="pill info">${esc(T.confirmed)}</span>` : ""}</span>${verdictPill(c)}</div>
       <div class="grid"><div>${esc(T.total)}<b>${num(c.compare?.total ?? c.total)} <span class="${cls(c.compare?.delta)}" style="font-size:11px">${c.compare ? sgn(c.compare.delta) : ""}</span></b></div>
         <div>${esc(T.vram)}<b>${c.fit ? `${num(c.fit.vram_gb)} ${T.gb}` : "—"}</b></div><div>tok/s<b>${num(c.speed?.tokens_per_s, 0)}</b></div>
         ${c.compare ? names.map((n) => `<div>${esc(suiteLabel(n))}<b>${suiteCell(c, n)}</b></div>`).join("") : ""}</div>
-      ${c.reason ? `<div class="why">${esc(c.reason)}</div>` : ""}</div>`).join("");
-  $("#cands").innerHTML = `<div class="section-title">${esc(T.cands)}<small>${esc(T.cands_of(day(run.started)))}</small></div>
-    <div class="card cands-table" style="padding:12px 6px 4px;overflow-x:auto"><table class="table"><thead><tr>${head.map((h, i) => `<th class="${i >= 2 && i < head.length - 1 ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
+      ${c.reason ? `<div class="why">${esc(c.reason)}</div>` : ""}${open ? candTaskDetail(c) : ""}</div>`;
+  }).join("");
+  $("#cands").innerHTML = `<div class="card cands-table" style="padding:12px 6px 4px;overflow-x:auto"><table class="table"><thead><tr>${head.map((h, i) => `<th class="${i >= 2 && i < head.length - 1 ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
     <div class="card cands-cards">${cards}</div>`;
+}
+
+function renderIgnored() {
+  const ign = Object.keys(data.ignored || {});
+  if (!ign.length) { $("#ignored").innerHTML = ""; return; }
+  const chips = ign.map((m) => `<span class="ign-chip">${esc(m)}<button type="button" data-unignore="${esc(m)}">${esc(T.unignore)}</button></span>`).join("");
+  $("#ignored").innerHTML = `<div class="section-title">${esc(T.ignored)}</div><div class="card"><div class="ign-list">${chips}</div></div>`;
 }
 
 function renderRuns() {
@@ -520,7 +609,7 @@ function renderRuns() {
   if (!runs.length) { $("#runs").innerHTML = `<div class="section-title">${esc(T.runs)}</div><div class="card empty">${esc(T.no_runs)}</div>`; return; }
   const items = runs.map((r) => {
     const st = r.status || "running";
-    const pillCls = { recommended: "ok", no_winner: "neutral", dry: "neutral", running: "info", skipped: "warn", failed: "failed" }[st] || "neutral";
+    const pillCls = { recommended: "ok", no_winner: "neutral", dry: "neutral", cancelled: "cancelled", running: "info", skipped: "warn", failed: "failed" }[st] || "neutral";
     const cases = r.cases ? Object.entries(r.cases).map(([n, t]) => `<span>${esc(suiteLabel(n))}${COLON}<b>${Object.entries(t).map(([k, c]) => k === "_" ? esc(c) : `${esc(taskLabel(n, k))} ${c}`).join(", ")}</b></span>`).join("") : "";
     const disc = r.discovery;
     return `<details class="run" id="run-${esc(r.id)}"><summary><b>${esc(day(r.started))} · ${esc(new Date((r.started || 0) * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</b>
@@ -575,7 +664,9 @@ function render() {
   const rb = $("#runBtn");
   rb.disabled = busy() || !data.ollama_up;
   rb.querySelector("span").textContent = data.running ? T.running : (innerWidth < 480 ? T.run_sm : T.run);
-  renderBanners(); renderRunning(); renderRec(); renderIncumbent(); renderCands();
+  const ts = $("#testSubmit");
+  if (ts) ts.disabled = busy() || !data.ollama_up;
+  renderBanners(); renderRunning(); renderRec(); renderIncumbent(); renderCands(); renderIgnored();
   const openRuns = [...document.querySelectorAll("details.run[open]")].map((d) => d.id);
   renderRuns();
   openRuns.forEach((id) => document.getElementById(id)?.setAttribute("open", ""));
@@ -587,16 +678,41 @@ function render() {
 document.addEventListener("change", (e) => { if (e.target.name === "sched") { schedChoice = e.target.value; renderSchedule(); } });
 document.addEventListener("input", (e) => {
   if (e.target.id === "schedCustom") { schedCustom = e.target.value; if (schedChoice !== "custom") { schedChoice = "custom"; renderSchedule(); $("#schedCustom").focus(); } }
+  if (e.target.id === "testInput") { testDraft = e.target.value; }
+});
+document.addEventListener("submit", async (e) => {
+  if (e.target.id !== "testForm") return;
+  e.preventDefault();
+  const model = testDraft.trim();
+  if (!model) return;
+  busyLocal = true; render();
+  try {
+    await api("/api/test", "POST", { model });
+    testOpen = false; testDraft = ""; renderTestPanel();
+    toast(T.t_test(model));
+  } catch (err) { toast(err.message, true); }
+  busyLocal = false; load();
 });
 document.addEventListener("click", (e) => {
   if (e.target.closest("#schedBtn")) { schedOpen = !schedOpen; schedChoice = null; renderSchedule(); if (schedOpen) $("#schedPanel").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
   if (e.target.closest("#schedCancel")) { schedOpen = false; schedChoice = null; return renderSchedule(); }
   if (e.target.closest("#schedSave")) return saveSchedule();
-  const t = e.target.closest("[data-adopt],[data-ignore],[data-rollback]");
-  if (!t) return;
-  if (t.dataset.adopt) return act(`/api/adopt/${encodeURIComponent(t.dataset.adopt)}`, T.t_adopt(t.dataset.adopt), T.confirm_adopt(t.dataset.adopt, targets()));
-  if (t.dataset.ignore) return act(`/api/ignore/${encodeURIComponent(t.dataset.ignore)}`, T.t_ignore(t.dataset.ignore), T.confirm_ignore(t.dataset.ignore));
-  if (t.dataset.rollback) return act("/api/rollback", T.t_rollback(t.dataset.rollback), T.confirm_rollback(t.dataset.rollback, targets()));
+  if (e.target.closest("#testToggle")) { testOpen = !testOpen; renderTestPanel(); if (testOpen) $("#testInput")?.focus(); return; }
+  const actBtn = e.target.closest("[data-cancel],[data-unignore],[data-adopt],[data-ignore],[data-rollback]");
+  if (actBtn) {
+    if (actBtn.dataset.cancel) return act("/api/cancel", T.t_cancel);
+    if (actBtn.dataset.unignore) return act(`/api/unignore/${encodeURIComponent(actBtn.dataset.unignore)}`, T.t_unignore(actBtn.dataset.unignore));
+    if (actBtn.dataset.adopt) return act(`/api/adopt/${encodeURIComponent(actBtn.dataset.adopt)}`, T.t_adopt(actBtn.dataset.adopt), T.confirm_adopt(actBtn.dataset.adopt, targets()));
+    if (actBtn.dataset.ignore) return act(`/api/ignore/${encodeURIComponent(actBtn.dataset.ignore)}`, T.t_ignore(actBtn.dataset.ignore), T.confirm_ignore(actBtn.dataset.ignore));
+    if (actBtn.dataset.rollback) return act("/api/rollback", T.t_rollback(actBtn.dataset.rollback), T.confirm_rollback(actBtn.dataset.rollback, targets()));
+    return;
+  }
+  const candRow = e.target.closest("[data-toggle-cand]");
+  if (candRow && !e.target.closest("a,button,input,label,select,textarea")) {
+    const m = candRow.dataset.toggleCand;
+    if (expandedCands.has(m)) expandedCands.delete(m); else expandedCands.add(m);
+    renderCands();
+  }
 });
 $("#sub").textContent = T.loading;
 $("#runBtn span").textContent = T.run;
