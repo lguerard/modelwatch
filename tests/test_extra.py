@@ -1,0 +1,569 @@
+"""Unit tests covering HTTP server auth/actions, retries, concurrency, cancellation,
+confirm_close, site_warning, rollback_on_failure, multi-GPU selection, and scheduling.
+"""
+
+import base64
+import io
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from datetime import datetime
+from http.server import ThreadingHTTPServer
+from unittest import mock
+
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if _ROOT not in sys.path:
+    sys.path.insert(0, _ROOT)
+
+from mw import config, discovery, docker_env, engine, net, ollama, server, state, suites  # noqa: E402
+
+
+def _http_call(url, method="GET", headers=None, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, resp.headers, resp.read()
+    except urllib.error.HTTPError as exc:
+        return exc.code, exc.headers, exc.read()
+
+
+class _FakeHTTPResponse:
+    def __init__(self, status=200, body=b"{}", headers=None):
+        self.status = status
+        self._body = body
+        self.headers = headers or {}
+
+    def read(self):
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_a):
+        return False
+
+
+class ModelwatchExtraTests(unittest.TestCase):
+    def setUp(self):
+        self._saved_cfg = dict(config.CFG)
+        self._tmp = tempfile.TemporaryDirectory()
+        self.state_file = os.path.join(self._tmp.name, "state.json")
+        state._cancel_event.clear()
+        state._progress.clear()
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "secret": "test-secret",
+            "current_model": "inc:1b",
+            "suites": [{"name": "s", "type": "cases", "cases": [
+                {"id": "c1", "prompt": "hi", "scorer": "exact", "expect": "ok"}]}],
+        }, environ={}))
+
+    def tearDown(self):
+        state._cancel_event.clear()
+        state._progress.clear()
+        config.configure(self._saved_cfg)
+        self._tmp.cleanup()
+
+    def test_server_auth_csrf_busy_cancel_test_unignore_and_stale_token(self):
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "secret": "test-secret",
+            "current_model": "inc:1b",
+            "ui": {"password": "s3cret-password"},
+            "adopt": {"targets": [{"name": "app", "env_file": os.path.join(self._tmp.name, ".env"),
+                                   "keys": ["OLLAMA_MODEL"], "services": ["app-svc"]}]},
+        }, environ={}))
+        state.save_state(state.migrate_state({
+            "ignored": {"bad:1b": "*"},
+            "adoptions": [],
+        }))
+
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        port = srv.server_address[1]
+        base = f"http://127.0.0.1:{port}"
+        srv_thread = threading.Thread(target=srv.serve_forever, daemon=True)
+        srv_thread.start()
+
+        hold_run = threading.Event()
+        started_only = []
+        orig_ollama_status = server.ollama_status
+        orig_run_watch = engine.run_watch
+        orig_incumbent = docker_env.incumbent_model
+        orig_targets = docker_env.target_models
+
+        def fake_run_watch(trigger="schedule", dry=False, sleep=time.sleep, discover_fn=None,
+                           _locked=False, only_models=None):
+            try:
+                started_only.append((trigger, only_models, _locked))
+                state._progress.update(phase="evaluating", detail="wait")
+                hold_run.wait(3)
+                return {"status": "no_winner"}
+            finally:
+                state._progress.clear()
+                state._cancel_event.clear()
+                if _locked:
+                    state._run_lock.release()
+
+        try:
+            server.ollama_status = lambda: True
+            engine.run_watch = fake_run_watch
+            docker_env.target_models = lambda: {"app": {"OLLAMA_MODEL": "inc:1b"}}
+            docker_env.incumbent_model = lambda _m: "inc:1b"
+
+            # 401 without credentials
+            code, _, _ = _http_call(f"{base}/api/state")
+            self.assertEqual(code, 401)
+            auth_ok = {"Authorization": "Basic " + base64.b64encode(b"u:s3cret-password").decode()}
+            auth_csrf = {**auth_ok, "X-Modelwatch": "1"}
+
+            # 200 with Basic auth
+            code, _, body = _http_call(f"{base}/api/state", headers=auth_ok)
+            self.assertEqual(code, 200)
+            self.assertIn("bad:1b", json.loads(body)["ignored"])
+
+            # 403 CSRF missing X-Modelwatch
+            code, _, _ = _http_call(f"{base}/api/test", "POST", auth_ok, {"model": "cand:2b"})
+            self.assertEqual(code, 403)
+
+            # 409 cancel while idle
+            code, _, _ = _http_call(f"{base}/api/cancel", "POST", auth_csrf)
+            self.assertEqual(code, 409)
+
+            # 400 bad model on /api/test
+            code, _, _ = _http_call(f"{base}/api/test", "POST", auth_csrf, {"model": "bad model whitespace"})
+            self.assertEqual(code, 400)
+
+            # 202 /api/test starts ad-hoc run; concurrent /api/run gets 409; /api/cancel sets event
+            code, _, _ = _http_call(f"{base}/api/test", "POST", auth_csrf, {"model": "cand:2b"})
+            self.assertEqual(code, 202)
+            for _ in range(50):
+                if started_only:
+                    break
+                time.sleep(0.01)
+            self.assertEqual(started_only[0], ("manual", ["cand:2b"], True))
+            self.assertTrue(state._run_lock.locked())
+
+            code, _, _ = _http_call(f"{base}/api/run", "POST", auth_csrf)
+            self.assertEqual(code, 409)
+
+            code, _, _ = _http_call(f"{base}/api/cancel", "POST", auth_csrf)
+            self.assertEqual(code, 200)
+            self.assertTrue(state._cancel_event.is_set())
+
+            hold_run.set()
+            for _ in range(100):
+                if not state._run_lock.locked():
+                    break
+                time.sleep(0.01)
+            self.assertFalse(state._run_lock.locked())
+
+            # DELETE /api/ignore/<m> & POST /api/unignore/<m>
+            code, _, _ = _http_call(f"{base}/api/ignore/bad%3A1b", "DELETE", auth_csrf)
+            self.assertEqual(code, 200)
+            self.assertNotIn("bad:1b", state.load_state()["ignored"])
+
+            engine.ignore_model("other:3b", "d3")
+            self.assertIn("other:3b", state.load_state()["ignored"])
+            code, _, _ = _http_call(f"{base}/api/unignore/other%3A3b", "POST", auth_csrf)
+            self.assertEqual(code, 200)
+            self.assertNotIn("other:3b", state.load_state()["ignored"])
+
+            # Stale signed rollback token -> 409
+            tok = state.make_token("rollback", "old:1b", "other:2b")
+            code, _, _ = _http_call(f"{base}/rollback/{tok}", "POST")
+            self.assertEqual(code, 409)
+        finally:
+            hold_run.set()
+            srv.shutdown()
+            srv.server_close()
+            server.ollama_status = orig_ollama_status
+            engine.run_watch = orig_run_watch
+            docker_env.incumbent_model = orig_incumbent
+            docker_env.target_models = orig_targets
+            while state._run_lock.locked():
+                time.sleep(0.01)
+
+    def test_parallel_discovery_determinism(self):
+        pages = {
+            "https://ollama.com/search?c=vision&o=newest": (
+                '<li x-test-model><a href="/library/alpha"></a><span x-test-capability>vision</span><span x-test-pull-count>50K</span></li>'
+                '<li x-test-model><a href="/library/beta"></a><span x-test-capability>vision</span><span x-test-pull-count>30K</span></li>'
+            ),
+            "https://ollama.com/search?c=vision&o=popular": (
+                '<li x-test-model><a href="/library/gamma"></a><span x-test-capability>vision</span><span x-test-pull-count>80K</span></li>'
+            ),
+            "https://ollama.com/library/alpha/tags": '<a href="/library/alpha:4b"></a><a href="/library/alpha:8b"></a>',
+            "https://ollama.com/library/beta/tags": '<a href="/library/beta:7b"></a>',
+            "https://ollama.com/library/gamma/tags": '<a href="/library/gamma:9b"></a>',
+        }
+
+        def fake_fetch(url):
+            if url in pages:
+                return 200, {}, pages[url].encode()
+            return 404, {}, b""
+
+        def fake_man(name, tag):
+            sz = {"alpha:4b": 3.0, "alpha:8b": 5.5, "beta:7b": 5.0, "gamma:9b": 6.2}.get(f"{name}:{tag}")
+            return (f"sha-{name}-{tag}", int(sz * config.GIB)) if sz else None
+
+        st = {"ignored": {}, "intrinsic": {}, "results": {}}
+        out = []
+        for conc in (1, 6):
+            config.configure(config.build_config({
+                "state_file": self.state_file,
+                "discovery": {"families": ["alpha"], "concurrency": conc, "hf_search": 0, "per_family": 2,
+                              "search_pages": ["https://ollama.com/search?c=vision&o=newest",
+                                               "https://ollama.com/search?c=vision&o=popular"]},
+            }, environ={}))
+            out.append(discovery.discover(st, "h1", "inc:1b", fake_fetch, fake_man, limit=5))
+        self.assertEqual([c["model"] for c in out[0][0]], [c["model"] for c in out[1][0]])
+        self.assertEqual(out[0][1], out[1][1])
+        self.assertEqual(out[0][2], out[1][2])
+
+    def test_http_req_retry_backoff_and_hf_headers_scoping(self):
+        sleeps = []
+        calls = [0]
+
+        def fake_urlopen_429(req, timeout=30):
+            calls[0] += 1
+            if calls[0] == 1:
+                raise urllib.error.HTTPError(req.full_url, 429, "Too Many", {"Retry-After": "1.5"}, io.BytesIO(b"rate"))
+            return _FakeHTTPResponse(200, b"ok")
+
+        with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen_429):
+            code, _, body = net.http_req("https://example.com", retries=2, sleep=sleeps.append)
+        self.assertEqual((code, body, sleeps), (200, b"ok", [1.5]))
+
+        sleeps.clear()
+        calls[0] = 0
+
+        def fake_urlopen_503(req, timeout=30):
+            calls[0] += 1
+            if calls[0] < 3:
+                raise urllib.error.HTTPError(req.full_url, 503, "Down", {}, io.BytesIO(b"busy"))
+            return _FakeHTTPResponse(200, b"recovered")
+
+        with mock.patch.object(urllib.request, "urlopen", side_effect=fake_urlopen_503):
+            code, _, body = net.http_req("https://example.com", retries=3, sleep=sleeps.append)
+        self.assertEqual((code, body, sleeps), (200, b"recovered", [1.0, 2.0]))
+
+        sleeps.clear()
+        with mock.patch.object(urllib.request, "urlopen",
+                               side_effect=urllib.error.HTTPError("https://x", 404, "No", {}, io.BytesIO(b"no"))):
+            code, _, _ = net.http_req("https://x", retries=2, sleep=sleeps.append)
+        self.assertEqual((code, sleeps), (404, []))
+
+        # hf_headers must only attach token to hf_api / hf_registry
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"hf_token": "hf_secret_123"},
+        }, environ={}))
+        self.assertEqual(discovery.hf_headers("https://huggingface.co/api/models")["Authorization"],
+                         "Bearer hf_secret_123")
+        self.assertEqual(discovery.hf_headers("https://hf.co/v2/org/repo/manifests/Q4_K_M")["Authorization"],
+                         "Bearer hf_secret_123")
+        self.assertNotIn("Authorization", discovery.hf_headers("https://ollama.com/search"))
+        self.assertNotIn("Authorization", discovery.hf_headers("https://registry.ollama.ai/v2/library/x/manifests/4b"))
+
+    def test_site_warning_set_and_cleared(self):
+        notices = []
+        orig_o = {k: getattr(ollama, k) for k in ("ollama_up", "wait_for_idle_gpu", "ollama_version",
+                                                   "local_models", "unload_all", "cleanup_pulled")}
+        orig_e = engine.evaluate_model
+        orig_n = net.notify
+        html_ok = [False]
+
+        def fake_discover(st, ch, inc):
+            if not html_ok[0]:
+                return discovery.discover(st, ch, inc,
+                                          fetch=lambda _u: (200, {}, b"<html>no models here</html>"),
+                                          manifest_fn=lambda _n, _t: None)
+            html = b'<li x-test-model><a href="/library/mnew"></a><span x-test-capability>vision</span><span x-test-pull-count>9000</span></li>'
+            return discovery.discover(st, ch, inc,
+                                      fetch=lambda u: (200, {}, html) if "search" in u else (404, {}, b""),
+                                      manifest_fn=lambda _n, _t: None)
+
+        try:
+            config.configure(config.build_config({
+                "state_file": self.state_file,
+                "current_model": "inc:1b",
+                "discovery": {"families": [], "hf_search": 0, "search_pages": ["https://ollama.com/search?o=newest"]},
+                "suites": [{"name": "s", "type": "cases", "cases": [{"id": "c1", "prompt": "p", "scorer": "exact", "expect": "ok"}]}],
+            }, environ={}))
+            ollama.ollama_up = lambda: True
+            ollama.wait_for_idle_gpu = lambda _s=None: True
+            ollama.ollama_version = lambda: "0.40.0"
+            ollama.local_models = lambda: {"inc:1b": "d-inc"}
+            ollama.unload_all = lambda **_k: True
+            ollama.cleanup_pulled = lambda **_k: []
+            engine.evaluate_model = lambda m, ctx, **_k: {
+                "model": m, "digest": "d-inc", "size": 100, "case_hash": ctx["case_hash"],
+                "evaluated_at": time.time(), "total": 80.0, "speed": {"tokens_per_s": 50},
+                "suites": {"s": {"tasks": {"cases": {"score": 80.0, "n": 1, "failed": 0}}}}}
+            net.notify = lambda title, msg, *a, **kw: notices.append((kw.get("event"), title, msg))
+
+            engine.run_watch("manual", discover_fn=fake_discover)
+            self.assertTrue(state.load_state().get("site_warning"))
+            self.assertEqual(notices[-1][0], "attention")
+
+            html_ok[0] = True
+            engine.run_watch("manual", discover_fn=fake_discover)
+            self.assertNotIn("site_warning", state.load_state())
+        finally:
+            for k, v in orig_o.items():
+                setattr(ollama, k, v)
+            engine.evaluate_model = orig_e
+            net.notify = orig_n
+
+    def test_confirm_close_two_pass_and_mid_run_cancel_and_gpu_busy(self):
+        orig_o = {k: getattr(ollama, k) for k in ("ollama_up", "wait_for_idle_gpu", "ollama_version",
+                                                   "local_models", "unload_all", "cleanup_pulled",
+                                                   "delete_model", "gpu_busy", "mark_pulled")}
+        orig_e = engine.evaluate_model
+        orig_n = net.notify
+        eval_calls = []
+        deleted = []
+        busy_flag = [False]
+        pass2_score = [87.0]
+
+        def fake_eval(model, ctx, digest=None, size=None, download=False, check_gates=True, skip_fit=False):
+            eval_calls.append((model, download, skip_fit))
+            if model == "inc:1b":
+                return {"model": model, "digest": "d-inc", "size": 100, "case_hash": ctx["case_hash"],
+                        "evaluated_at": time.time(), "total": 80.0,
+                        "speed": {"tokens_per_s": 50, "prompt_tokens_per_s": 100},
+                        "fit": {"size": 100, "size_vram": 100, "vram_gb": 1.0, "gpu_pct": 100, "load_s": 1.0},
+                        "suites": {"s": {"tasks": {"t": {"score": 80.0, "n": 1, "failed": 0}}}}}
+            if model == "cancel:1b":
+                state._cancel_event.set()
+                ollama._check_cancelled()
+            if not skip_fit:
+                score = 86.0
+            else:
+                score = pass2_score[0]
+            return {"model": model, "digest": f"d-{model}", "size": 100, "case_hash": ctx["case_hash"],
+                    "evaluated_at": time.time(), "total": score,
+                    "speed": {"tokens_per_s": 50, "prompt_tokens_per_s": 100},
+                    "fit": {"size": 100, "size_vram": 100, "vram_gb": 1.0, "gpu_pct": 100, "load_s": 1.0},
+                    "suites": {"s": {"tasks": {"t": {"score": score, "n": 1, "failed": 0}}}}}
+
+        try:
+            config.configure(config.build_config({
+                "state_file": self.state_file,
+                "current_model": "inc:1b",
+                "decision": {"min_improvement": 5, "confirm_close": True, "confirm_margin": 3.0},
+                "suites": [{"name": "s", "type": "cases", "cases": [{"id": "c1", "prompt": "p", "scorer": "exact", "expect": "ok"}]}],
+            }, environ={}))
+            ollama.ollama_up = lambda: True
+            ollama.wait_for_idle_gpu = lambda _s=None: True
+            ollama.ollama_version = lambda: "0.40.0"
+            ollama.local_models = lambda: {"inc:1b": "d-inc"}
+            ollama.unload_all = lambda **_k: True
+            ollama.cleanup_pulled = lambda **_k: []
+            ollama.mark_pulled = lambda _m: None
+            ollama.delete_model = lambda m: deleted.append(m) or True
+            ollama.gpu_busy = lambda: (busy_flag[0], "other job")
+            engine.evaluate_model = fake_eval
+            net.notify = lambda *a, **kw: None
+
+            # Case 1: close winner (+6.0) triggers confirm pass (+7.0) -> averaged +6.5 -> recommended & confirmed=True
+            cand_list = [{"model": "cand:2b", "family": "cand", "digest": "d-c", "size": 100, "rank": 0, "source": "x", "caps": [], "tier": 0}]
+            rep = engine.run_watch("manual", discover_fn=lambda *_a: (list(cand_list), [], []))
+            self.assertEqual(rep["status"], "recommended")
+            self.assertTrue(rep["candidates"][0]["confirmed"])
+            self.assertEqual([c for c in eval_calls if c[0] == "cand:2b"],
+                             [("cand:2b", True, False), ("cand:2b", False, True)])
+
+            # Case 2: close winner pass 2 drops (+2.0) -> averaged +4.0 -> rejected
+            eval_calls.clear()
+            pass2_score[0] = 82.0
+            state.save_state(state.migrate_state({}))
+            rep2 = engine.run_watch("manual", discover_fn=lambda *_a: (list(cand_list), [], []))
+            self.assertEqual(rep2["status"], "no_winner")
+            self.assertEqual(rep2["candidates"][0]["verdict"], "rejected")
+
+            # Case 3: mid-run gpu_busy stops loop after candidate 0
+            eval_calls.clear()
+            state.save_state(state.migrate_state({}))
+            busy_flag[0] = True
+            two_cands = [cand_list[0], dict(cand_list[0], model="cand2:2b")]
+            rep3 = engine.run_watch("manual", discover_fn=lambda *_a: (two_cands, [], []))
+            self.assertEqual([c["model"] for c in rep3["candidates"]], ["cand:2b"])
+
+            # Case 4: mid-run cancel marks run cancelled and clears _cancel_event
+            busy_flag[0] = False
+            state.save_state(state.migrate_state({}))
+            rep4 = engine.run_watch("manual", discover_fn=lambda *_a: (
+                [{"model": "cancel:1b", "family": "cancel", "digest": "d-x", "size": 100, "rank": 0, "source": "x", "caps": [], "tier": 0}],
+                [], []))
+            self.assertEqual(rep4["status"], "cancelled")
+            self.assertFalse(state._cancel_event.is_set())
+        finally:
+            for k, v in orig_o.items():
+                setattr(ollama, k, v)
+            engine.evaluate_model = orig_e
+            net.notify = orig_n
+
+    def test_only_models_adhoc_run(self):
+        orig_o = {k: getattr(ollama, k) for k in ("ollama_up", "wait_for_idle_gpu", "ollama_version",
+                                                   "local_models", "unload_all", "cleanup_pulled",
+                                                   "delete_model", "gpu_busy", "mark_pulled")}
+        orig_m = discovery.manifest
+        orig_e = engine.evaluate_model
+        orig_n = net.notify
+        tested = []
+        try:
+            ollama.ollama_up = lambda: True
+            ollama.wait_for_idle_gpu = lambda _s=None: True
+            ollama.ollama_version = lambda: "0.40.0"
+            ollama.local_models = lambda: {"inc:1b": "d-inc"}
+            ollama.unload_all = lambda **_k: True
+            ollama.cleanup_pulled = lambda **_k: []
+            ollama.delete_model = lambda _m: True
+            ollama.gpu_busy = lambda: (False, "")
+            ollama.mark_pulled = lambda _m: None
+            discovery.manifest = lambda name, tag: (f"sha-{name}-{tag}", 1 * config.GIB) if name == "custom" else None
+            net.notify = lambda *a, **kw: None
+
+            def fake_eval(model, ctx, **_k):
+                tested.append(model)
+                score = 90.0 if model.startswith("custom") else 80.0
+                return {"model": model, "digest": f"sha-{model}", "size": 100, "case_hash": ctx["case_hash"],
+                        "evaluated_at": time.time(), "total": score, "speed": {"tokens_per_s": 50},
+                        "fit": {"size": 100, "size_vram": 100, "vram_gb": 1.0, "gpu_pct": 100},
+                        "suites": {"s": {"tasks": {"t": {"score": score, "n": 1, "failed": 0}}}}}
+
+            engine.evaluate_model = fake_eval
+            rep = engine.run_watch("manual", only_models=["custom:7b"])
+            self.assertEqual(rep["only_models"], ["custom:7b"])
+            self.assertIn("custom:7b", tested)
+            self.assertEqual(rep["recommendation"], "custom:7b")
+        finally:
+            for k, v in orig_o.items():
+                setattr(ollama, k, v)
+            discovery.manifest = orig_m
+            engine.evaluate_model = orig_e
+            net.notify = orig_n
+
+    def test_rollback_on_failure_shared_env_and_notify_on_failure(self):
+        shared_env = os.path.join(self._tmp.name, "shared.env")
+        initial_bytes = b"# header comment\nKEY_A=inc:1b\nKEY_B=inc:1b\n"
+        with open(shared_env, "wb") as f:
+            f.write(initial_bytes)
+
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "notify": {"on_failure": True},
+            "adopt": {
+                "rollback_on_failure": True,
+                "targets": [
+                    {"name": "svc-a", "env_file": shared_env, "keys": ["KEY_A"], "services": ["a"]},
+                    {"name": "svc-b", "env_file": shared_env, "keys": ["KEY_B"], "services": ["b"]},
+                ],
+            },
+        }, environ={}))
+
+        orig_o = {k: getattr(ollama, k) for k in ("local_models", "unload", "pull", "mark_pulled", "ollama_up")}
+        orig_rec = engine.recreate_services
+        orig_n = net.notify
+        unloaded = []
+        alerts = []
+        try:
+            ollama.local_models = lambda: {"inc:1b": "d1", "cand:2b": "d2"}
+            ollama.unload = lambda m: unloaded.append(m)
+            engine.recreate_services = lambda *_a: ([], ["svc-a: failed"])
+            net.notify = lambda title, msg, *a, **kw: alerts.append((kw.get("event"), title, msg))
+
+            self.assertTrue(engine.run_adopt("cand:2b", source="ui"))
+            with open(shared_env, "rb") as f:
+                self.assertEqual(f.read(), initial_bytes)
+            st = state.load_state()
+            self.assertTrue(st["adoptions"][0]["reverted_on_failure"])
+            self.assertFalse(st["adoptions"][0]["ok"])
+            self.assertEqual(unloaded, [])
+
+            # notify.on_failure emits event="failed" when Ollama is down
+            ollama.ollama_up = lambda: False
+            rep = engine.run_watch("schedule")
+            self.assertEqual(rep["status"], "failed")
+            self.assertEqual(alerts[-1][0], "failed")
+        finally:
+            for k, v in orig_o.items():
+                setattr(ollama, k, v)
+            engine.recreate_services = orig_rec
+            net.notify = orig_n
+
+    def test_multi_gpu_memory_selection(self):
+        fake_out = "100, 8192\n500, 16384\n250, 12288\n"
+        fake_proc = mock.Mock(returncode=0, stdout=fake_out)
+        with mock.patch.object(subprocess, "run", return_value=fake_proc):
+            for dev, want in [(None, (100, 8192)), (0, (100, 8192)), (1, (500, 16384)),
+                              ([0, 2], (350, 20480)), ("all", (850, 36864))]:
+                config.configure(config.build_config({
+                    "state_file": self.state_file,
+                    "ollama": {"gpu_memory": {"mode": "local", "devices": dev}},
+                }, environ={}))
+                self.assertEqual(ollama.gpu_memory_mib(), want)
+
+    def test_schedule_dst_and_month_end_edge_cases(self):
+        # Feb in non-leap year has 28 days: day 31 skips to Mar 31
+        slots_31 = config.parse_schedule("31 04:00")
+        self.assertEqual(config.next_run_after(slots_31, datetime(2026, 2, 1, 5, 0)),
+                         datetime(2026, 3, 31, 4, 0))
+        slots_multi = config.parse_schedule("1 04:00, 15 04:00")
+        self.assertEqual(config.next_run_after(slots_multi, datetime(2026, 3, 1, 4, 0)),
+                         datetime(2026, 3, 15, 4, 0))
+        slots_6h = config.parse_schedule("every 6h")
+        self.assertEqual(config.next_run_after(slots_6h, datetime(2026, 3, 1, 10, 0)),
+                         datetime(2026, 3, 1, 16, 0))
+        with self.assertRaises(ValueError):
+            config.parse_schedule("every 5h")
+
+    def test_cases_suite_tool_call_and_think_passthrough(self):
+        tools_def = [{"type": "function", "function": {"name": "search", "parameters": {"type": "object"}}}]
+        suite_cfg = {
+            "name": "agent", "type": "cases", "think": "high",
+            "cases": [{
+                "id": "tc1", "task": "tools", "prompt": "find tea",
+                "tools": tools_def, "scorer": "tool_call",
+                "expect": {"name": "search", "arguments": {"q": "tea"}},
+            }],
+        }
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "suites": [suite_cfg],
+        }, environ={}))
+        suite = config.suite_list()[0]
+        ctx = suites.prepare_suite(suite, "inc:1b")
+        calls = []
+        orig_chat = ollama.chat
+
+        def fake_chat(model, messages, num_predict, schema=None, timeout=600, options=None, think=None, tools=None):
+            calls.append((model, think, tools))
+            return {
+                "message": {"content": "", "tool_calls": [{"function": {"name": "search", "arguments": {"q": "tea"}}}]},
+                "eval_count": 10, "eval_duration": 500_000_000,
+                "prompt_eval_count": 40, "prompt_eval_duration": 200_000_000,
+            }
+
+        try:
+            ollama.chat = fake_chat
+            res = suites.run_suite(suite, "cand:2b", ctx)
+            self.assertEqual(calls[0][1:], ("high", tools_def))
+            self.assertEqual(res["tasks"]["tools"]["score"], 100.0)
+            self.assertEqual(res["prompt_tokens_per_s"], 200.0)
+            self.assertIn("avg_seconds", res["tasks"]["tools"])
+        finally:
+            ollama.chat = orig_chat
+
+
+if __name__ == "__main__":
+    unittest.main()

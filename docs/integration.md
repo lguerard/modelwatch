@@ -33,9 +33,11 @@ plug in: a script run with `docker exec`, an HTTP endpoint, or the built-in
 | `tasks.*.score` | **required** | 0 to 100, higher is better. Usually the mean of the cases' scores. Clamped to 0–100. |
 | `tasks.*.n` | recommended (default 1) | Number of cases scored. |
 | `tasks.*.failed` | optional (default 0) | Cases that errored (timeout, unreadable answer…). A task whose cases **all** failed on the current model is left out of the comparison; a candidate that fails all cases on a task the current model scored is rejected. |
+| `tasks.*.avg_seconds` | optional | Mean per-case duration (s). Checked against `decision.max_avg_seconds` when set. |
 | `tasks.*.notes` | optional | Up to 20 short strings, shown as a tooltip in the interface: put the worst cases there. |
 | `cases_hash` | recommended | Any string that changes when your cases change (hash of their ids and expected values). modelwatch caches a model's result per digest **and** case hash: while neither changes, the current model is not re-scored and a candidate is not re-tested. |
 | `eval_tokens_per_s` | optional | Informative. |
+| `prompt_tokens_per_s` | optional | Prompt ingestion speed (tok/s). Checked against `decision.min_prompt_speed_ratio` when set. |
 
 Anything else in the object is kept and ignored (`app`, `model`…).
 
@@ -218,7 +220,7 @@ modelwatch container: it lists the candidates and every suite's case count.
   documents filed and out of the inbox. Never score a model against its own
   previous output.
 - **Make it deterministic**: temperature 0 (modelwatch's own calls use 0 and
-  no "thinking").
+  `ollama.think: false` by default — configurable to `true` or `low`/`medium`/`high` globally, per suite, or per case).
 - **Score what matters, with partial credit**: fields filled in, items
   found, numbers within a tolerance — rather than exact string equality.
 - **Give a `cases_hash`**: it is what lets modelwatch skip work it has
@@ -263,15 +265,15 @@ def run(model, suite, api, ctx):
     return {"tasks": {"summary": api.summarize(results)}, "cases_hash": ctx["hash"]}
 ```
 
-`api` is the modelwatch module. Its stable part:
+`api` is the modelwatch plugin facade. Its stable part:
 
 | | |
 |---|---|
-| `api.chat(model, messages, num_predict, schema=None, timeout=600, options=None)` | One deterministic `/api/chat` call (temperature 0, no thinking, the configured `num_ctx`); returns Ollama's JSON. |
+| `api.chat(model, messages, num_predict, schema=None, timeout=600, options=None, think=None, tools=None)` | One deterministic `/api/chat` call (temperature 0, `ollama.think` / `num_ctx` by default); returns Ollama's JSON. |
 | `api.find_container(selector)`, `api.docker(*args, input=None, timeout=900, binary=False)` | Find a container (name, `{project, service}` or `{labels}`) and run the docker CLI: `(code, stdout, stderr)`, never raises. |
 | `api.summarize(results, note=None)` | Per-case results `[{id, score, notes, failed, seconds?, weight?}]` → one task entry of the contract. |
 | `api.fold(text)`, `api.similarity(a, b)`, `api.text_similarity(a, b)` | Accent- and case-insensitive normalisation, character-level and word-level similarity (0–1). |
-| `api.match_value(kind, got, params)`, `api.score_reply(text, scorer)` | The built-in scorers. |
+| `api.match_value(kind, got, params)`, `api.score_reply(text, scorer)`, `api.score_tool_call(tool_calls, scorer)` | The built-in scorers (including native Ollama tool calls). |
 | `api.parse_json_reply(text)`, `api.parse_number(value)` | Tolerant JSON and number extraction from a model's reply. |
 | `api.OllamaError`, `api.log(msg)`, `api.lang()`, `api.CFG` | Errors from Ollama, the run log, the interface language, the configuration. |
 

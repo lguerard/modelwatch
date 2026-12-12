@@ -1,6 +1,6 @@
 # docker:cli = Docker client + compose plugin (modelwatch runs `docker exec`
 # for exec suites and probes, and `docker compose up` to adopt a model), on Alpine.
-FROM docker:29-cli
+FROM docker:29-cli AS base
 
 # tzdata: without it TZ is ignored and the schedule would be read as UTC.
 RUN apk add --no-cache python3 tzdata
@@ -15,12 +15,19 @@ LABEL org.opencontainers.image.title="modelwatch" \
 
 WORKDIR /app
 COPY modelwatch.py ui.html ./
+COPY mw ./mw
 COPY plugins ./plugins
-COPY fixtures ./fixtures
 COPY examples ./examples
 ENV MODELWATCH_STATE_FILE=/data/state.json MODELWATCH_VERSION=${VERSION} PYTHONUNBUFFERED=1
+
 # The dependency-free tests run at build time: a broken image is never produced.
-RUN python3 -I modelwatch.py --selftest
+FROM base AS test
+COPY fixtures ./fixtures
+RUN python3 -I modelwatch.py --selftest && touch /app/.selftest_ok
+
+FROM base
+COPY --from=test /app/.selftest_ok /app/.selftest_ok
+RUN rm /app/.selftest_ok
 VOLUME /data
 EXPOSE 8097
 HEALTHCHECK --interval=1m --timeout=5s CMD wget -q -O /dev/null http://127.0.0.1:8097/health || exit 1
