@@ -13,12 +13,16 @@ services:
       - MODELWATCH_PUBLIC_URL=http://my-server:8097
       # Optional: password for the web interface.
       # - MODELWATCH_UI_PASSWORD=
+      # Optional: Hugging Face read token (for gated/rate-limited repos).
+      # - MODELWATCH_HF_TOKEN=
+      # Alternative to mounting /var/run/docker.sock directly (see Security):
+      # - DOCKER_HOST=tcp://socket-proxy:2375
     volumes:
       # modelwatch.yml (start from examples/minimal.yml) and its case files.
       - ./config:/config:ro
       - ./data:/data
       # Only for exec suites, exec probes, nvidia-smi in a container, and
-      # adopt: the Docker socket is root on the host (see Security).
+      # adopt: the Docker socket is root on the host (or use docker-socket-proxy via DOCKER_HOST).
       - /var/run/docker.sock:/var/run/docker.sock
       # Adopt only: the folders holding your apps' .env and compose files,
       # AT THE SAME PATH and read-write (modelwatch edits the .env files).
