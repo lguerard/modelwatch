@@ -46,10 +46,11 @@ and only bothers you when one is clearly better. Then you switch every app
   then offers **Revert**. No adopt target? You get recommendations only.
 - **A web interface** (phone first, light and dark, English and French):
   the recommendation, your current model's score per app and task, every
-  candidate with its verdict and reason, run history with logs, *run now*,
-  and the run frequency.
-- **Small.** One Python file with no dependencies, one HTML page, on the
-  `docker:cli` image.
+  candidate with expandable per-task breakdown and manual Adopt/Ignore,
+  ignored-model restoration, *run now* / *stop*, ad-hoc single-model
+  testing, run history with logs, and the run frequency.
+- **Small.** Dependency-free Python standard-library codebase (`modelwatch.py`
+  and `mw/`), one HTML page, on the `docker:cli` image.
 
 ## Quick start
 
@@ -154,6 +155,7 @@ to the configuration file.
 schedule: "1 04:00"          # see Run frequency
 port: 8097
 state_file: /data/state.json
+state_retention_days: 180    # prune cached results older than N days (0 = keep forever)
 secret: ${MODELWATCH_SECRET}
 current_model: gemma3:12b    # when no adopt target says otherwise
 max_cases: 12                # passed to suites as {max_cases}
@@ -162,10 +164,12 @@ run_on_start: false
 ollama:
   url: http://ollama:11434
   num_ctx: 8192              # your apps' context window: the fit is measured with it
+  think: false               # false | true | low | medium | high (can override per suite/case)
   embed_models: [nomic-embed-text]   # loaded but not "busy", never candidates
   gpu_memory:                # where nvidia-smi runs, to measure the VRAM really used
     mode: auto               # auto (local if present, else docker if container is set) | local | docker | none
     container: {project: ollama, service: ollama}   # for docker: a name, {project, service} or {labels}
+    devices: null            # null (GPU 0), 0 / [0, 1] / "0,1", or "all"
   speed_prompt: Describe, step by step and in one paragraph, how to make pancake batter.
 
 idle:
@@ -174,12 +178,14 @@ idle:
   probes: []                 # see Busy probes
 
 discovery:
-  families: [gemma4, gemma3, qwen3.5, qwen3-vl, …]   # curated (default list in modelwatch.py)
+  families: [gemma4, gemma3, qwen3.5, qwen3-vl, …]   # curated (default list in mw/config.py)
   search_pages: null         # default: ollama.com newest + popular, vision-filtered if vision is required
   search_page_count: 4       # pages read per ollama.com list
   min_pulls: 2000
+  concurrency: 6             # parallel discovery fetches (1 = sequential)
   hf_search: 60              # Hugging Face GGUF repositories looked at (0 = off)
   hf_min_downloads: 1000
+  hf_token: ""               # optional HF read token (sent only to Hugging Face hosts)
   hf_quants: [Q8_0, UD-Q6_K_XL, Q6_K, UD-Q5_K_XL, Q5_K_M, Q5_K_S, Q4_K_M, UD-Q4_K_XL, Q4_K_L, Q4_K_S, IQ4_NL, IQ4_XS, Q4_0, UD-Q3_K_XL, Q3_K_L, Q3_K_M, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, UD-Q2_K_XL]
                              # first one that fits is used: highest precision first, smaller quants when needed
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
@@ -195,6 +201,10 @@ decision:
   min_improvement: 5
   max_regression: 3
   min_speed_ratio: 0.6
+  min_prompt_speed_ratio: 0.0   # 0 = off; minimum ratio of candidate prompt eval tok/s
+  max_avg_seconds: 0.0          # 0 = off; reject if any task averages over N s per case
+  confirm_close: false          # re-run candidate and average if delta < min_improvement + confirm_margin
+  confirm_margin: 3.0
   require_full_gpu: true
 
 adopt:
@@ -202,10 +212,12 @@ adopt:
   rollback_days: 7
   health_timeout: 180        # seconds for a recreated service to be up (and healthy)
   settle_seconds: 10         # ...and to stay up
+  rollback_on_failure: true  # restore .env backups if container recreation or health checks fail
 
 notify:
+  on_failure: false          # notify on failed runs as well as recommendations/attention
   ntfy: {url: https://ntfy.sh, topic: "", token: ""}
-  webhook: {url: "", headers: {}}
+  webhook: {url: "", headers: {}, format: json}   # format: json | discord | slack | gotify
 
 ui:
   password: ""               # HTTP Basic, any user name
@@ -221,19 +233,21 @@ ignored), for docker-compose users:
 | `MODELWATCH_CONFIG` | path of the configuration file |
 | `MODELWATCH_SECRET` | `secret` (**required** to serve) |
 | `MODELWATCH_PUBLIC_URL`, `MODELWATCH_UI_PASSWORD`, `MODELWATCH_LANG` | `ui.public_url`, `ui.password`, `ui.language` |
-| `MODELWATCH_NTFY_URL`, `MODELWATCH_NTFY_TOPIC`, `MODELWATCH_NTFY_TOKEN`, `MODELWATCH_WEBHOOK_URL` | `notify.*` |
-| `MODELWATCH_SCHEDULE`, `MODELWATCH_RUN_ON_START`, `MODELWATCH_PORT`, `MODELWATCH_STATE_FILE` | top level |
+| `MODELWATCH_NOTIFY_ON_FAILURE`, `MODELWATCH_NTFY_URL`, `MODELWATCH_NTFY_TOPIC`, `MODELWATCH_NTFY_TOKEN`, `MODELWATCH_WEBHOOK_URL`, `MODELWATCH_WEBHOOK_FORMAT` | `notify.*` |
+| `MODELWATCH_SCHEDULE`, `MODELWATCH_RUN_ON_START`, `MODELWATCH_PORT`, `MODELWATCH_STATE_FILE`, `MODELWATCH_STATE_RETENTION_DAYS` | top level |
 | `MODELWATCH_CURRENT_MODEL`, `MODELWATCH_MAX_CASES` | top level |
-| `MODELWATCH_OLLAMA_URL`, `MODELWATCH_NUM_CTX`, `MODELWATCH_EMBED_MODELS` | `ollama.*` |
-| `MODELWATCH_VRAM_BUDGET_GB`, `MODELWATCH_MAX_DOWNLOAD_GB`, `MODELWATCH_MAX_CANDIDATES`, `MODELWATCH_MIN_PULLS`, `MODELWATCH_EXTRA_MODELS`, `MODELWATCH_FAMILIES`, `MODELWATCH_REQUIRED_CAPABILITIES` | `discovery.*` (lists comma-separated) |
-| `MODELWATCH_MIN_IMPROVEMENT`, `MODELWATCH_MAX_REGRESSION`, `MODELWATCH_MIN_SPEED_RATIO`, `MODELWATCH_REQUIRE_FULL_GPU` | `decision.*` |
+| `MODELWATCH_OLLAMA_URL`, `MODELWATCH_NUM_CTX`, `MODELWATCH_THINK`, `MODELWATCH_EMBED_MODELS` | `ollama.*` |
+| `MODELWATCH_VRAM_BUDGET_GB`, `MODELWATCH_MAX_DOWNLOAD_GB`, `MODELWATCH_MAX_CANDIDATES`, `MODELWATCH_MIN_PULLS`, `MODELWATCH_DISCOVERY_CONCURRENCY`, `MODELWATCH_HF_SEARCH`, `MODELWATCH_HF_TOKEN`, `MODELWATCH_EXTRA_MODELS`, `MODELWATCH_FAMILIES`, `MODELWATCH_REQUIRED_CAPABILITIES` | `discovery.*` (lists comma-separated) |
+| `MODELWATCH_MIN_IMPROVEMENT`, `MODELWATCH_MAX_REGRESSION`, `MODELWATCH_MIN_SPEED_RATIO`, `MODELWATCH_MIN_PROMPT_SPEED_RATIO`, `MODELWATCH_MAX_AVG_SECONDS`, `MODELWATCH_CONFIRM_CLOSE`, `MODELWATCH_CONFIRM_MARGIN`, `MODELWATCH_REQUIRE_FULL_GPU` | `decision.*` |
+| `MODELWATCH_ROLLBACK_ON_FAILURE` | `adopt.rollback_on_failure` |
 | `MODELWATCH_IDLE_RETRY_MIN`, `MODELWATCH_IDLE_MAX_HOURS` | `idle.*` |
 
 ### Why a YAML subset (and JSON)
 
-modelwatch is one dependency-free Python file, and Python has no YAML
-parser. So it reads **JSON always**, and **a strict, documented subset of
-YAML** with its own small parser (tested against PyYAML on every example):
+modelwatch uses only the Python standard library (zero external dependencies),
+and Python has no built-in YAML parser. So it reads **JSON always**, and **a
+strict, documented subset of YAML** with [mw/yaml_parser.py](mw/yaml_parser.py)
+(tested against PyYAML on every example):
 
 - block mappings and lists, `- key: value` items, comments, a leading `---`;
 - plain, `'single'` and `"double"` quoted scalars **on one line**;
@@ -355,9 +369,10 @@ cases}`):
 | `similarity` | similarity to `expect`, 0–100 (characters for short texts, words for long ones); `threshold: 0.9` turns ≥ 90 % into 100. |
 | `numeric` | 100 if the first number of the reply (`45,20` or `45.20`) is within `tolerance` (absolute) or `tolerance_pct` of `expect`, else 0. |
 | `json_fields` | the reply's JSON object, field by field (`a.b` for nested fields): per-field `match` (`exact`, `contains`, `regex`, `similarity`, `numeric`, `set` = Jaccard of lists), `tolerance` and `weight`. Unreadable JSON = failed case. |
+| `tool_call` | Native Ollama tool calls (`tools` list on suite or case): matches called tool `name` and checks `arguments` fields via `json_fields` rules (`expect: []` checks no tool was called). |
 
-Any scorer except `json_fields` can score one field of a JSON reply with
-`field: total`.
+Any scorer except `json_fields` and `tool_call` can score one field of a JSON reply with
+`field: total`. Suites and individual cases can also override `think` (`false`/`true`/`low`/`medium`/`high`).
 
 ## Adopt
 
@@ -381,7 +396,9 @@ writes it into every target's keys (comments and other lines untouched, a
 compose up -d --no-deps --no-build` **using the compose files recorded in
 its labels** (as updock does), waits until it runs (and is healthy) and the
 health URLs answer, then notifies with a **Revert** button (valid
-`rollback_days`). Revert writes the old model back and ignores the reverted
+`rollback_days`). If recreation or health checks fail while
+`rollback_on_failure: true` (default), previous `.env` files are restored
+automatically. Revert writes the old model back and ignores the reverted
 one from then on. The old model is **never deleted automatically**.
 
 > **Mount your stacks at the same path, read-write.** The compose labels
@@ -396,8 +413,9 @@ switch to.
 
 - **ntfy**: `notify.ntfy` (topic, your own server, an access token).
   Buttons: **Adopt**, **Details**, **Ignore**; after an adoption, **Revert**.
-- **webhook**: `notify.webhook.url` receives a JSON `POST` for each event,
-  with optional `headers`:
+- **webhook**: `notify.webhook.url` receives a `POST` for each event,
+  with optional `headers` and `format` (`json`, `discord`, `slack`, `gotify`;
+  default `json`):
 
   ```json
   {"event": "recommendation", "title": "Model recommended: qwen3.5:14b", "message": "…",
@@ -406,7 +424,8 @@ switch to.
    "model": "qwen3.5:14b", "incumbent": "gemma4:12b", "delta": 7.5}
   ```
 
-  Events: `recommendation`, `attention`, `adopted`, `reverted`, `failed`. The
+  Events: `recommendation`, `attention`, `adopted`, `reverted`, `failed`
+  (set `notify.on_failure: true` to also notify when a run itself fails). The
   action URLs are the same signed links: a `POST` to one acts.
 
 Both can be on at the same time. With neither, modelwatch only logs.
@@ -434,11 +453,20 @@ edits your apps' `.env` files. Keep it private.
 ## Development
 
 ```sh
-python3 modelwatch.py --selftest      # dependency-free tests (YAML subset, config, scorers, suites, adopt…)
-python3 tests/e2e/run_e2e.py          # a full run against fake Ollama, registry, ntfy, suites and docker
-python3 modelwatch.py --dry-run       # discovery and case counts with your configuration
-python3 modelwatch.py --run           # one full run, now
+python3 -I modelwatch.py --selftest              # dependency-free tests (YAML subset, config, scorers, suites, adopt…)
+python3 -m unittest discover -s tests -p "test_*.py" -v   # unit tests (HTTP server, retries, cancel, confirm_close, multi-GPU…)
+python3 tests/e2e/run_e2e.py                     # a full run against fake Ollama, registry, ntfy, suites and docker
+python3 modelwatch.py --dry-run                  # discovery and case counts with your configuration
+python3 modelwatch.py --run                      # one full run, now
 ```
+
+The codebase lives in `modelwatch.py` (CLI entrypoint) and the zero-dependency
+`mw/` standard-library package (`yaml_parser`, `config`, `state`, `net`,
+`docker_env`, `ollama`, `discovery`, `scorers`, `suites`, `engine`, `server`,
+`selftest`). The web API (`X-Modelwatch: 1`) exposes `/api/state`, `/api/run`,
+`/api/test` (`{"model": "..."}`), `/api/cancel`, `/api/schedule`,
+`/api/adopt/<model>`, `/api/rollback`, `/api/ignore/<model>`,
+`/api/unignore/<model>` (or `DELETE /api/ignore/<model>`).
 
 The end-to-end test needs nothing but Python: fake Ollama, ollama.com,
 registry, ntfy, webhook, an HTTP suite, an `exec` suite through a fake
