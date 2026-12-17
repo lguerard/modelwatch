@@ -10,8 +10,7 @@ LABEL org.opencontainers.image.title="modelwatch" \
       org.opencontainers.image.description="Is there a better local model for your apps? Scored on your own tasks, one tap to switch" \
       org.opencontainers.image.source="https://github.com/lguerard/modelwatch" \
       org.opencontainers.image.licenses="MIT" \
-      org.opencontainers.image.version="${VERSION}" \
-      updock.enable="false"
+      org.opencontainers.image.version="${VERSION}"
 
 WORKDIR /app
 COPY modelwatch.py ui.html ./
