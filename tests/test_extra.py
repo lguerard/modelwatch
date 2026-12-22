@@ -390,13 +390,17 @@ class ModelwatchExtraTests(unittest.TestCase):
             self.assertEqual(rep2["status"], "no_winner")
             self.assertEqual(rep2["candidates"][0]["verdict"], "rejected")
 
-            # Case 3: mid-run gpu_busy stops loop after candidate 0
+            # Case 3: card busy after candidate 0 for longer than idle.max_hours: the rest is left, and said so
             eval_calls.clear()
             state.save_state(state.migrate_state({}))
-            busy_flag[0] = True
+            idle = iter([True, False])
+            ollama.wait_for_idle_gpu = lambda _s=None: next(idle)
             two_cands = [cand_list[0], dict(cand_list[0], model="cand2:2b")]
             rep3 = engine.run_watch("manual", discover_fn=lambda *_a: (two_cands, [], []))
             self.assertEqual([c["model"] for c in rep3["candidates"]], ["cand:2b"])
+            self.assertEqual([(x["model"], x["skip"]) for x in rep3["discovery"]["seen"]],
+                             [("cand2:2b", config._("skip.gpu_busy"))])
+            ollama.wait_for_idle_gpu = lambda _s=None: True
 
             # Case 4: mid-run cancel marks run cancelled and clears _cancel_event
             busy_flag[0] = False
@@ -411,6 +415,77 @@ class ModelwatchExtraTests(unittest.TestCase):
                 setattr(ollama, k, v)
             engine.evaluate_model = orig_e
             net.notify = orig_n
+
+    def test_waits_for_gpu_skips_suites_when_slow_and_remembers_unloadable(self):
+        cands = [{"model": m, "family": m, "digest": f"d-{m}", "size": 100, "rank": 0, "source": "x",
+                  "caps": [], "tier": 0} for m in ("slow:1b", "alien:1b", "good:1b")]
+        tps = {"inc:1b": 50.0, "slow:1b": 10.0, "good:1b": 45.0}
+        suites_run, sleeps, busy = [], [], iter([False, True, False, False])
+
+        def fake_fit(model, _digest=None):
+            if model == "alien:1b":
+                raise ollama.OllamaError("Ollama /api/generate: HTTP 500 unknown model architecture: 'alien'")
+            return {"size": 100, "size_vram": 100, "vram_gb": 1.0, "gpu_pct": 100, "load_s": 1.0, "size_gb": 1.0}
+
+        def fake_suite(_suite, model, _prep):
+            suites_run.append(model)
+            return {"tasks": {"cases": {"score": 95.0 if model == "good:1b" else 80.0, "n": 1, "failed": 0}}}
+
+        with mock.patch.multiple(
+                ollama, ollama_up=lambda: True, ollama_version=lambda: "0.40.0",
+                local_models=lambda: {"inc:1b": "d-inc"}, unload_all=lambda **_k: True, delete_model=lambda _m: True,
+                cleanup_pulled=lambda **_k: [], pull=lambda *_a: None, measure_fit=fake_fit,
+                gpu_busy=lambda: (next(busy), "app"), measure_speed=lambda m: {"tokens_per_s": tps[m]},
+                ollama=lambda *_a, **_k: {"capabilities": ["completion", "vision"]}), \
+                mock.patch.object(suites, "run_suite", fake_suite), mock.patch.object(net, "notify"):
+            rep = engine.run_watch("manual", sleep=sleeps.append, discover_fn=lambda *_a: (list(cands), [], []))
+        # The card was busy once between two candidates: waited, then went on with all of them.
+        self.assertEqual(len(sleeps), 1)
+        self.assertEqual([c["model"] for c in rep["candidates"]], ["slow:1b", "alien:1b", "good:1b"])
+        self.assertEqual(rep["recommendation"], "good:1b")
+        self.assertEqual(suites_run, ["inc:1b", "good:1b"])           # the slow one ran no suite
+
+        st = state.load_state()
+        st.update(ollama_version="0.40.0", _incumbent="inc:1b")
+
+        def skip(model):
+            return discovery.skip_reason(st, "other-cases", model, f"d-{model}", 100)
+        self.assertIn("too slow", skip("slow:1b"))
+        self.assertIn("architecture", skip("alien:1b"))
+        st["ollama_version"] = "0.41.0"
+        self.assertIsNone(skip("alien:1b"))                          # another Ollama: tried again
+        st["_incumbent"] = "other:1b"
+        self.assertIsNone(skip("slow:1b"))                           # another current model: tried again
+        st["_incumbent"] = "inc:1b"
+        config.CFG["decision"]["min_speed_ratio"] = 0.1
+        self.assertIsNone(skip("slow:1b"))                           # looser ratio: tried again
+        self.assertFalse(ollama.unloadable("model requires more system memory (20 GiB) than is available"))
+
+    def test_moe_offload_to_ram(self):
+        moe, gib = "qwen4:35b-a3b", config.GIB
+        half = {"size": 21 * gib, "size_vram": 9 * gib, "vram_gb": 9.6, "size_gb": 21.0, "gpu_pct": 42.9}
+        self.assertFalse(discovery.fits_budget(20 * gib, model=moe))     # off by default
+        self.assertTrue(discovery.fit_reason(moe, half))
+        config.CFG["discovery"].update(offload_ram_gb=12.5, max_download_gb=25)
+        for name in (moe, "hf.co/x/Qwen4-35B-A3B-GGUF:Q4_K_M", "llama4:16x17b"):
+            self.assertEqual(discovery.offload_gb(name), 12.5, name)
+        for name in ("gemma4:12b", "gemma4:e4b", "hf.co/x/llava-13b-GGUF:Q4_K_M"):
+            self.assertEqual(discovery.offload_gb(name), 0, name)
+        self.assertTrue(discovery.fits_budget(20 * gib, 9.6, moe))
+        self.assertFalse(discovery.fits_budget(24 * gib, 9.6, moe))
+        self.assertFalse(discovery.fits_budget(20 * gib, 9.6, "x:27b"))
+        self.assertIsNone(discovery.fit_reason(moe, half))
+        self.assertTrue(discovery.fit_reason("x:27b", half))
+        self.assertTrue(discovery.fit_reason(moe, dict(half, size_vram=5 * gib)))   # 16 GB in RAM > 12.5
+
+        def fetch(url):
+            return (200, {}, b'{"tags": ["35b-a3b"]}') if url.endswith("/library/qwen4/tags/list") else (404, {}, b"")
+        config.CFG["discovery"].update(families=["qwen4"], hf_search=0, search_pages=[])
+        for ram, want in ((12.5, [moe]), (0, [])):
+            config.CFG["discovery"]["offload_ram_gb"] = ram
+            got = discovery.discover({"ignored": {}, "intrinsic": {}, "results": {}}, "h", "inc:1b", fetch,
+                                     lambda n, t: ("d", 20 * gib) if n == "qwen4" else None)[0]
+            self.assertEqual([c["model"] for c in got], want)
 
     def test_only_models_adhoc_run(self):
         orig_o = {k: getattr(ollama, k) for k in ("ollama_up", "wait_for_idle_gpu", "ollama_version",

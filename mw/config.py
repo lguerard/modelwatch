@@ -64,6 +64,9 @@ DEFAULTS = {
         "extra_models": [],
         "vram_budget_gb": 9.5,
         "max_download_gb": 12,
+        # RAM a mixture of experts (35b-a3b, 16x17b...) may spill into when it
+        # does not fit the VRAM budget; 0 = never.
+        "offload_ram_gb": 0,
         "max_candidates": 20,
         "per_family": 3,               # biggest fitting sizes tried per family
         "required_capabilities": ["completion", "vision"],
@@ -96,6 +99,7 @@ ENV_OVERRIDES = [
     ("MIN_PULLS", ("discovery", "min_pulls"), float), ("DISCOVERY_CONCURRENCY", ("discovery", "concurrency"), int),
     ("VRAM_BUDGET_GB", ("discovery", "vram_budget_gb"), float),
     ("MAX_DOWNLOAD_GB", ("discovery", "max_download_gb"), float),
+    ("OFFLOAD_RAM_GB", ("discovery", "offload_ram_gb"), float),
     ("MAX_CANDIDATES", ("discovery", "max_candidates"), int),
     ("PER_FAMILY", ("discovery", "per_family"), int),
     ("REQUIRED_CAPABILITIES", ("discovery", "required_capabilities"), list),
@@ -309,6 +313,7 @@ def validate_config(cfg, base_dir):
                                 (("discovery", "search_page_count"), int, 1), (("discovery", "hf_search"), int, 0),
                                 (("discovery", "hf_min_downloads"), float, 0), (("discovery", "vram_budget_gb"), float, 0),
                                 (("discovery", "max_download_gb"), float, 0),
+                                (("discovery", "offload_ram_gb"), float, 0),
                                 (("discovery", "max_candidates"), int, 0), (("discovery", "per_family"), int, 1),
                                 (("decision", "min_improvement"), float, None),
                                 (("decision", "max_regression"), float, 0),
@@ -647,6 +652,8 @@ MESSAGES = {
     "why.ok": ("{delta} pts overall", "{delta} pts au total"),
     "skip.too_big_free": ("too big for the free VRAM (~{gb} GB)", "trop gros pour la VRAM libre (~{gb} Go)"),
     "skip.too_big": ("too big ({gb} GB)", "trop gros ({gb} Go)"),
+    "skip.gpu_busy": ("GPU needed by something else, left for the next run",
+                      "GPU pris par autre chose, laissé pour le prochain passage"),
     "skip.ignored": ("ignored", "ignoré"),
     "skip.done": ("already evaluated on these cases", "déjà évalué sur ces cas"),
     "skip.ollama": ("needs Ollama {need} or newer (you have {have})",

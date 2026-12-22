@@ -121,19 +121,28 @@ A run (the 1st of the month at 04:00 by default):
    aside.
    Models that need a newer Ollama than yours are skipped before any
    download (the next ones take their place) and you are told to update;
-   they are tried again once Ollama is updated.
+   they are tried again once Ollama is updated. So are the files your Ollama
+   could not load at all (unknown architecture).
+   With `offload_ram_gb` above 0, a **mixture of experts** (recognised by its
+   name: `35b-a3b`, `16x17b`) may go over the VRAM budget by that much, kept
+   in RAM by Ollama. Leave your other services enough RAM (`free -h`,
+   "available"), raise `max_download_gb` too (a 35B in 4 bits is ~20 GB), and
+   mind `min_speed_ratio`: such a model is usually slower.
 5. **Evaluates each candidate**: pull; check its capabilities
    (`required_capabilities`, e.g. vision); unload everything, load it alone
    with `num_ctx` and **measure** its share on the GPU (`/api/ps`) and the
    VRAM taken (nvidia-smi, when available); measure its speed; run every
-   suite.
+   suite, unless it is already below `min_speed_ratio` (a model you test by
+   hand always gets its scores). If an app takes the card between two
+   candidates, the run waits for it (`idle.max_hours` at most) and goes on.
 6. **Scores the current model** on the same cases (cached while its digest
    and the cases do not change).
 7. **Decides.** Each suite's score is the mean of its tasks; the total is
    the suites' mean, weighted by `weight`. A candidate is compared on the
    tasks both models have scored, is rejected if it fails or errors on any
    task the current model scored, and is **recommended** if:
-   - it fits 100 % on the GPU (`require_full_gpu`) within the budget;
+   - it fits 100 % on the GPU (`require_full_gpu`) within the budget
+     (or within `offload_ram_gb` for a mixture of experts);
    - its total is at least `min_improvement` points higher (5);
    - it drops more than `max_regression` points (3) on **no** task;
    - it keeps `min_speed_ratio` (60 %) of the current speed.
@@ -191,6 +200,7 @@ discovery:
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
   vram_budget_gb: 9.5
   max_download_gb: 12
+  offload_ram_gb: 0          # RAM a mixture of experts (35b-a3b…) may spill into; 0 = never
   max_candidates: 20
   per_family: 3              # biggest fitting sizes tried per family
   required_capabilities: [completion, vision]   # [completion] for text-only apps

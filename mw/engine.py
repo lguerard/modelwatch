@@ -38,20 +38,20 @@ def evaluate_model(model, ctx, digest=None, size=None, download=False, check_gat
         _set_phase("vram", model)
         fit = ollama.measure_fit(model, res["digest"])
         res["fit"] = fit
-        if CFG["decision"]["require_full_gpu"] and fit["size_vram"] < fit["size"]:
-            msg = ollama.offload_reason(fit)
-            if check_gates:
-                return dict(res, intrinsic=True, reason=msg, intrinsic_kind="vram")
-            log(f"{model}: warning ({msg})")
-        budget = CFG["discovery"]["vram_budget_gb"]
-        if fit["vram_gb"] > budget:
-            msg = _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
+        msg = discovery.fit_reason(model, fit)
+        if msg:
             if check_gates:
                 return dict(res, intrinsic=True, reason=msg, intrinsic_kind="vram")
             log(f"{model}: warning ({msg})")
     ollama._check_cancelled()
     _set_phase("speed", model)
     res["speed"] = ollama.measure_speed(model)
+    # Too slow whatever its scores: no need to spend hours of GPU on the suites.
+    ref, tps = ctx.get("speed_ref"), res["speed"].get("tokens_per_s")
+    if check_gates and ref and tps is not None and tps < CFG["decision"]["min_speed_ratio"] * ref["tps"]:
+        return dict(res, intrinsic=True, reason=_("why.slow", tps=fmt(tps, 0), inc=fmt(ref["tps"], 0)),
+                    intrinsic_kind="speed",
+                    intrinsic_info={"tps": tps, "incumbent": ref["model"], "incumbent_tps": ref["tps"]})
     for suite in suite_list():
         ollama._check_cancelled()
         _set_phase("suite", f"{suite['label']} · {model}")
@@ -312,9 +312,10 @@ def _adhoc_candidates(only_models, state, inc):
             notes.append(msg)
             seen.append({"model": model, "family": name, "source": "adhoc", "skip": msg})
             continue
-        if size and (not discovery.fits_budget(size) or not discovery.fits_budget(size, state.get("vram_ceiling_gb"))):
+        if size and (not discovery.fits_budget(size, model=model)
+                     or not discovery.fits_budget(size, state.get("vram_ceiling_gb"), model)):
             why = (_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))
-                   if discovery.fits_budget(size) and state.get("vram_ceiling_gb")
+                   if discovery.fits_budget(size, model=model) and state.get("vram_ceiling_gb")
                    else _("skip.too_big", gb=fmt(size / 1024 ** 3)))
             seen.append({"model": model, "family": name, "digest": digest, "size": size,
                          "source": "adhoc", "skip": why})
@@ -455,17 +456,21 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
             net.notify(_("run.failed_title"), run["message"], ["x"], 4, event="failed")
         return
 
+    inc_tps = (inc_res.get("speed") or {}).get("tokens_per_s")
+    if inc_tps and not only_models:        # a model tested by hand always gets its scores
+        ctx["speed_ref"] = {"model": docker_env.full_name(inc), "tps": inc_tps}
     live_ceiling = load_state().get("vram_ceiling_gb")
     best = None
     for idx, cand in enumerate(candidates):
         ollama._check_cancelled()
         model = cand["model"]
-        if idx > 0:
-            busy, why = ollama.gpu_busy()
-            if busy:
-                log(f"GPU busy ({why}): stopping run early")
-                break
-        if live_ceiling and cand.get("size") and not discovery.fits_budget(cand["size"], live_ceiling):
+        # An app used the card in the meantime: wait for it rather than drop the rest.
+        if idx > 0 and not ollama.wait_for_idle_gpu(sleep):
+            seen.extend(dict(c, skip=_("skip.gpu_busy")) for c in candidates[idx:])
+            run["discovery"]["seen"] = seen[-100:]
+            log(f"GPU still busy: {len(candidates) - idx} candidate(s) left for the next run")
+            break
+        if live_ceiling and cand.get("size") and not discovery.fits_budget(cand["size"], live_ceiling, model):
             why = _("skip.too_big_free", gb=fmt(live_ceiling))
             log(f"{model}: {why}, skipped")
             seen.append(dict(cand, skip=why))
@@ -501,6 +506,9 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
                     continue
                 res = {"model": model, "digest": cand["digest"], "size": cand["size"], "suites": {},
                        "case_hash": run["case_hash"], "evaluated_at": time.time(), "reason": _("why.error", err=exc)}
+                if ollama.unloadable(exc) and state["ollama_version"]:
+                    res.update(intrinsic=True, intrinsic_kind="load",
+                               intrinsic_info={"ollama_version": state["ollama_version"]})
             res["verdict"], res["reason"] = verdict(inc_res, res)
             res["compare"] = compare(inc_res, res)
             dc = CFG["decision"]
@@ -533,6 +541,7 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
                         "reason": res["reason"], "at": time.time(),
                         "kind": res.get("intrinsic_kind"), "capabilities": res.get("capabilities"),
                         "fit": res.get("fit"), "num_ctx": CFG["ollama"]["num_ctx"],
+                        **(res.get("intrinsic_info") or {}),
                     }
             update_state(store)
             live_ceiling = load_state().get("vram_ceiling_gb")
