@@ -47,6 +47,15 @@ def required_ollama(error):
     return m[1] if m else None
 
 
+_UNLOADABLE = re.compile(r"unknown (?:model )?architecture|unsupported (?:model )?architecture|"
+                         r"not compatible with llama\.cpp|unable to load model", re.I)
+
+
+def unloadable(error):
+    """This Ollama cannot run the file at all: pointless to download it again before an update."""
+    return bool(_UNLOADABLE.search(str(error or "")))
+
+
 def ollama_version():
     try:
         return str(ollama("/api/version", timeout=10).get("version") or "") or None

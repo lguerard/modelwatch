@@ -238,7 +238,7 @@ def hf_families(fetch, notes):
         if base_counts.get(base, 0) >= 3:
             continue
         params = _hf_repo_params(repo.split("/")[1])
-        if params and params * min_bpp > d["vram_budget_gb"]:
+        if params and params * min_bpp > d["vram_budget_gb"] + offload_gb(repo):
             continue
         quants, projector = hf_quants(item)
         if quants is not None:     # files known: no request for what Ollama could not use
@@ -381,6 +381,16 @@ def _quant_min_gb_per_b(tag):
     return 0.30
 
 
+_MOE = re.compile(r"(?<![a-z0-9])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b)(?![a-z0-9])", re.I)
+
+
+def offload_gb(model):
+    """RAM this model may spill into: only a mixture of experts, recognised by
+    its name ("35b-a3b", "16x17b"), whose few active parameters keep it usable
+    half on the CPU."""
+    return float(CFG["discovery"]["offload_ram_gb"] or 0) if _MOE.search(model or "") else 0.0
+
+
 def is_moe_tag(tag):
     return bool(re.match(r"^\d+x\d+(?:\.\d+)?b", tag, re.I))
 
@@ -416,7 +426,7 @@ def plausible_tags(tags, budget_gb=None):
     valid = [t for t in tags if not _TAG_UNSUPPORTED.search(t)]
     keep = [t for t in valid if t != "latest"
             and re.match(r"^(?:[ea]?\d+(?:\.\d+)?[bm]|\d+x\d+(?:\.\d+)?b)(?:$|[-_])", t, re.I)
-            and (is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= budget_gb)]
+            and (is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= budget_gb + offload_gb(t))]
     return (keep or valid)[:80]
 
 
@@ -497,15 +507,33 @@ def _vram_headroom_gb():
     return ctx_gb, max(1.0, ctx_gb + 0.3)
 
 
-def fits_budget(size_bytes, ceiling_gb=None):
+def fits_budget(size_bytes, ceiling_gb=None, model=""):
     """Does it fit? File size + context under the budget, and under
-    the VRAM actually free as measured by previous runs."""
+    the VRAM actually free as measured by previous runs (plus offload_ram_gb
+    for a mixture of experts)."""
     d = CFG["discovery"]
     ctx_gb, headroom = _vram_headroom_gb()
-    gb = size_bytes / GIB
-    if ceiling_gb and gb * 1.05 + ctx_gb > ceiling_gb:
+    gb, extra = size_bytes / GIB, offload_gb(model)
+    if ceiling_gb and gb * 1.05 + ctx_gb > ceiling_gb + extra:
         return False
-    return gb <= d["vram_budget_gb"] - headroom and gb <= d["max_download_gb"]
+    return gb <= d["vram_budget_gb"] - headroom + extra and gb <= d["max_download_gb"]
+
+
+def fit_reason(model, fit):
+    """Why the measured fit rules the model out, or None.
+
+    A mixture of experts may spill up to offload_ram_gb into RAM: Ollama then
+    takes only the VRAM that is free, so the VRAM budget does not apply.
+    """
+    size, vram = fit.get("size", 0), fit.get("size_vram", 0)
+    if vram < size and size - vram <= offload_gb(model) * GIB:
+        return None
+    if CFG["decision"]["require_full_gpu"] and vram < size:
+        return ollama.offload_reason(fit)
+    budget = CFG["discovery"]["vram_budget_gb"]
+    if fit.get("vram_gb", 0) > budget:
+        return _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
+    return None
 
 
 def note_vram_ceiling(state, fit):
@@ -525,7 +553,7 @@ def note_vram_ceiling(state, fit):
         state["vram_ceiling_gb"] = fit["vram_gb"]
 
 
-def intrinsic_skip_reason(entry, state):
+def intrinsic_skip_reason(entry, state, model=""):
     """Re-evaluate a cached intrinsic rejection against current config; None if it should be retried."""
     if not isinstance(entry, dict):
         return None
@@ -540,17 +568,22 @@ def intrinsic_skip_reason(entry, state):
             ceiling = state.get("vram_ceiling_gb")
             if ceiling and fit.get("free_gb") and ceiling > fit["free_gb"] + 0.5:
                 return None
-            return ollama.offload_reason(fit)
-        budget = CFG["discovery"]["vram_budget_gb"]
-        if fit.get("vram_gb", 0) > budget:
-            return _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
-        return None
+        return fit_reason(model, fit)
+    if kind == "speed":                # against another current model, or a looser ratio: retry
+        inc, tps, inc_tps = state.get("_incumbent"), entry.get("tps"), entry.get("incumbent_tps")
+        if (inc and entry.get("incumbent") != inc) or tps is None or not inc_tps \
+                or tps >= CFG["decision"]["min_speed_ratio"] * inc_tps:
+            return None
+        return _("why.slow", tps=fmt(tps, 0), inc=fmt(inc_tps, 0))
+    if kind == "load":                 # another Ollama may know this architecture
+        have = state.get("ollama_version")
+        return entry.get("reason") if not have or have == entry.get("ollama_version") else None
     return entry.get("reason")
 
 
 def skip_reason(state, case_hash, model, digest, size):
     """Why not (re)test this model; "previous" = already tested on other cases."""
-    if not fits_budget(size) or not fits_budget(size, state.get("vram_ceiling_gb")):
+    if not fits_budget(size, model=model) or not fits_budget(size, state.get("vram_ceiling_gb"), model):
         return "budget"
     mfull = docker_env.full_name(model)
     keys = (f"{mfull}@{digest}", f"{model}@{digest}")
@@ -563,7 +596,7 @@ def skip_reason(state, case_hash, model, digest, size):
             return _("skip.ollama", need=need, have=have or "?")
     for k in keys:
         if k in state["intrinsic"]:
-            why = intrinsic_skip_reason(state["intrinsic"][k], state)
+            why = intrinsic_skip_reason(state["intrinsic"][k], state, model)
             if why:
                 return why
     prev = next((state["results"][k] for k in keys if state["results"].get(k)), None)
@@ -586,6 +619,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
     if installed is None:
         installed = state.get("_installed") or {}
     installed = {ollama.norm_digest(d_val): n for d_val, n in installed.items() if d_val}
+    state = dict(state, _incumbent=docker_env.full_name(incumbent))
     man_cache, cfg_digests = {}, {}
     man_lock = threading.Lock()
 
@@ -636,20 +670,23 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                 raw_names = fam.get("quants") or d["hf_quants"]
                 hf_params = _hf_repo_params(fam["name"].split("/")[-1])
                 cand_tags = [t for t in raw_names
-                             if not (hf_params and hf_params * _quant_min_gb_per_b(t) > d["vram_budget_gb"])]
+                             if not (hf_params and hf_params * _quant_min_gb_per_b(t)
+                                     > d["vram_budget_gb"] + offload_gb(fam["name"]))]
                 probed = False
             else:
                 tags, absent = reg_cache.get(fam["name"]) or _registry_tags_status(fam["name"], fetch)
                 if tags is not None:
                     cand_tags = [t for t in plausible_tags(tags)
-                                 if is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= d["vram_budget_gb"]]
+                                 if is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t)
+                                 <= d["vram_budget_gb"] + offload_gb(t)]
                     probed = False
                 elif absent and not fam.get("sizes") and not get_manifest(fam["name"], "latest"):
                     cand_tags = []
                     probed = False
                 else:
                     cand_tags = [t for t in probe_tags(fam["name"], fam.get("sizes") or (), get_manifest)
-                                 if is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= d["vram_budget_gb"]]
+                                 if is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t)
+                                 <= d["vram_budget_gb"] + offload_gb(t)]
                     probed = True
             if conc > 1 and not is_hf and not probed and len(cand_tags) > 1:
                 list(pool.map(lambda t: get_manifest(fam["name"], t), cand_tags))
@@ -682,9 +719,9 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                             stopped_hf = True
                             break
                         continue
-                    if not fits_budget(size):
+                    if not fits_budget(size, model=model):
                         continue
-                    if not fits_budget(size, state.get("vram_ceiling_gb")):
+                    if not fits_budget(size, state.get("vram_ceiling_gb"), model):
                         seen.append(dict(entry, skip=_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))))
                         continue
                     reason = skip_reason(state, case_hash, model, digest, size)
@@ -739,7 +776,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
             skip = skip_reason(state, case_hash, model, digest, size)
             if skip == "budget":
                 msg = (_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))
-                       if fits_budget(size) and state.get("vram_ceiling_gb")
+                       if fits_budget(size, model=model) and state.get("vram_ceiling_gb")
                        else _("skip.too_big", gb=fmt(size / GIB)))
                 seen.append(dict(entry, skip=msg))
             elif skip == "previous":
