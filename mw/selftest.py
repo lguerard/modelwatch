@@ -643,7 +643,7 @@ url: http://example.com/a#b
     assert discovery.plausible_tags(tags) == ["e4b", "12b", "12b-it-qat", "27b"]
     assert discovery.plausible_tags(["7b-q8_0", "14b-q8_0"], budget_gb=9.5) == ["7b-q8_0"]
     assert discovery.plausible_tags(["12b-it-q8_0", "12b-it-fp16"], budget_gb=24.0) == ["12b-it-q8_0", "12b-it-fp16"]
-    assert discovery.plausible_tags(["mini", "latest"]) == ["mini", "latest"]
+    assert discovery.plausible_tags(["mini", "latest"]) == ["mini"]
     assert discovery.size_rank("16x17b") == 272.0 and discovery.size_rank("500m") == 0.5 and discovery.size_rank("a3b") == 3.0
     assert discovery.size_bucket("e4b") != discovery.size_bucket("4b")
     assert discovery.plausible_tags(["9b", "9b-nvfp4", "9b-fp8", "9b-mlx"]) == ["9b"]
@@ -969,3 +969,16 @@ url: http://example.com/a#b
         assert "m:1b" in state.load_state()["ignored"]
         engine.unignore_model("m:1b")
         assert "m:1b" not in state.load_state()["ignored"]
+
+    # --- discovery & tool_call hardening
+    config.configure(config.build_config({}, environ={}))
+    assert discovery._quant_min_gb_per_b("TQ1_0") == 0.20
+    assert discovery._quant_min_gb_per_b("TQ2_0") == 0.22
+    assert discovery._quant_min_gb_per_b("UD-IQ2_M") == 0.22
+    pt_tags = discovery.plausible_tags(["26b-a4b", "32b", "mini", "4b"], budget_gb=9.5)
+    assert all(t in pt_tags for t in ("26b-a4b", "32b", "mini", "4b")), pt_tags
+    probed_moe = list(discovery.probe_tags("qwen4", ["26b-a4b", "35b-a3b"],
+                                           lambda _n, _t: ("d", 5 * config.GIB)))
+    assert "26b-a4b" in probed_moe and "35b-a3b" in probed_moe, probed_moe
+    assert scorers.score_tool_call([], {"type": "tool_call", "expect": "search"}, reply_text="sorry") == \
+        (0.0, ["no tool call"], False)

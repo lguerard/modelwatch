@@ -16,14 +16,18 @@ STATE_VERSION = 4
 # Followed even when ollama.com discovery fails: general text + image models,
 # or families that recently were. A family missing from the registry is
 # simply skipped.
-DEFAULT_FAMILIES = ["gemma5", "gemma4", "qwen4", "qwen4-vl", "qwen3.6", "qwen3.5", "qwen3-vl",
-                    "mistral-small3.2", "ministral-3", "llama4", "phi4-multimodal",
-                    "glm-4.5v", "glm-4.1v", "internvl3.5", "kimi-vl", "deepseek-vl2",
-                    "minicpm-v4.5", "granite3.3-vision", "aya-vision", "pixtral",
-                    "gemma3", "gemma3-qat", "qwen2.5vl", "mistral-small3.1", "llama3.2-vision",
-                    "minicpm-v", "granite3.2-vision", "internvl3", "glm4v", "nemotron-nano-vl",
-                    "llava", "llava-llama3", "llava-phi3", "bakllava",
-                    "moondream", "paligemma2", "smolvlm", "olmocr"]
+DEFAULT_FAMILIES = [
+    "gemma5", "gemma4", "qwen4", "qwen4-vl", "qwen3.8", "qwen3.8-flash-next",
+    "qwen3.6", "qwen3.5", "qwen3-vl",
+    "bonsai-2", "molmo3", "nemotron-3.5-bolt", "glm-5.3-flash",
+    "mistral-5-nano", "mistral-small3.2", "ministral-3", "lfm3", "lfm2.5",
+    "mimo-v2.6", "muse-glimmer-1.5", "inkling-2-mini", "nemotron-3.5-lightning",
+    "llama4", "phi4-multimodal",
+    "glm-4.5v", "glm-4.1v", "internvl3.5", "kimi-vl", "deepseek-vl2",
+    "minicpm-v4.5", "granite3.3-vision", "aya-vision", "pixtral",
+    "gemma3", "gemma3-qat", "qwen2.5vl", "mistral-small3.1", "llama3.2-vision",
+    "minicpm-v", "internvl3", "glm4v", "nemotron-nano-vl", "olmocr",
+]
 
 DEFAULTS = {
     "schedule": "1 04:00",
@@ -56,19 +60,22 @@ DEFAULTS = {
         "hf_search": 60,
         "hf_api": "https://huggingface.co",
         "hf_min_downloads": 1000,
+        "hf_authors": ["unsloth", "ggml-org", "bartowski", "lmstudio-community"],
         "hf_token": "",
         # In order of preference; highest-precision quantization that fits is used.
         "hf_quants": ["Q8_0", "UD-Q6_K_XL", "Q6_K", "UD-Q5_K_XL", "Q5_K_M", "Q5_K_S",
                       "Q4_K_M", "UD-Q4_K_XL", "Q4_K_L", "Q4_K_S", "IQ4_NL", "IQ4_XS", "Q4_0",
-                      "UD-Q3_K_XL", "Q3_K_L", "Q3_K_M", "IQ3_M", "IQ3_S", "IQ3_XS", "IQ3_XXS", "UD-Q2_K_XL"],
+                      "UD-Q3_K_XL", "Q3_K_L", "Q3_K_M", "IQ3_M", "IQ3_S", "IQ3_XS", "IQ3_XXS", "UD-Q2_K_XL",
+                      "UD-Q2_K_L", "Q2_K_L", "Q2_K", "UD-IQ2_M", "IQ2_M", "TQ2_0", "TQ1_0"],
         "extra_models": [],
         "vram_budget_gb": 9.5,
         "max_download_gb": 12,
         "max_candidates": 20,
         "per_family": 3,               # biggest fitting sizes tried per family
         "required_capabilities": ["completion", "vision"],
-        "size_tags": ["2b", "e2b", "3b", "4b", "e4b", "6b", "7b", "8b", "9b", "10b", "11b", "12b",
-                      "13b", "14b", "15b", "16b", "20b", "22b", "24b", "26b", "27b", "30b", "31b", "32b"],
+        "size_tags": ["1.5b", "1.7b", "2b", "e2b", "2.5b", "3b", "3.8b", "4b", "e4b", "5b", "6b", "7b", "8b",
+                      "8b-a1b", "9b", "10b", "11b", "12b", "13b", "14b", "15b", "16b", "20b", "22b", "24b",
+                      "26b", "26b-a4b", "27b", "30b", "30b-a3b", "31b", "32b", "35b-a3b"],
         "tag_suffixes": ["", "-it-qat", "-qat", "-instruct", "-it-q4_K_M", "-q4_K_M"],
     },
     "suites": [],
@@ -101,7 +108,8 @@ ENV_OVERRIDES = [
     ("REQUIRED_CAPABILITIES", ("discovery", "required_capabilities"), list),
     ("OLLAMA_SITE", ("discovery", "site"), str), ("REGISTRY", ("discovery", "registry"), str),
     ("HF_REGISTRY", ("discovery", "hf_registry"), str),
-    ("HF_SEARCH", ("discovery", "hf_search"), int), ("HF_TOKEN", ("discovery", "hf_token"), str),
+    ("HF_SEARCH", ("discovery", "hf_search"), int), ("HF_AUTHORS", ("discovery", "hf_authors"), list),
+    ("HF_TOKEN", ("discovery", "hf_token"), str),
     ("MIN_IMPROVEMENT", ("decision", "min_improvement"), float),
     ("MAX_REGRESSION", ("decision", "max_regression"), float),
     ("MIN_SPEED_RATIO", ("decision", "min_speed_ratio"), float),
@@ -366,13 +374,16 @@ def validate_config(cfg, base_dir):
             raise ConfigError("ollama.gpu_memory.devices: expected 'all', integer, or list of integers")
     d = cfg["discovery"]
     d["hf_token"] = str(d.get("hf_token") or "")
-    for key in ("families", "extra_models", "required_capabilities", "size_tags", "tag_suffixes", "hf_quants"):
+    for key in ("families", "extra_models", "required_capabilities", "size_tags", "tag_suffixes", "hf_quants", "hf_authors"):
         d[key] = _str_list(d[key], f"discovery.{key}") if key != "tag_suffixes" else [
             str(x) for x in (d[key] or [""])]
     for key in ("site", "registry", "hf_registry", "hf_api"):
         d[key] = str(d[key]).rstrip("/")
     if d["search_pages"] is None:
-        cat = "vision" if "vision" in d["required_capabilities"] else None
+        req = set(d["required_capabilities"])
+        cat = ("vision" if "vision" in req else
+               "tools" if "tools" in req else
+               "thinking" if "thinking" in req else None)
         q = f"c={cat}&" if cat else ""
         d["search_pages"] = [f"{d['site']}/search?{q}o=newest", f"{d['site']}/search?{q}o=popular"]
     d["search_pages"] = _str_list(d["search_pages"], "discovery.search_pages")
