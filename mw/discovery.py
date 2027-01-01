@@ -675,7 +675,7 @@ def _order_picked(picked):
         interleaved = []
         ci = ai = 0
         while ci < len(curated) or ai < len(auto):
-            for _ in range(2):
+            for _step in range(2):
                 if ci < len(curated):
                     interleaved.append(curated[ci])
                     ci += 1
