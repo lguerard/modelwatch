@@ -202,7 +202,8 @@ discovery:
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
   vram_budget_gb: 9.5
   max_download_gb: 12
-  offload_ram_gb: 0          # RAM a mixture of experts (35b-a3b…) may spill into; 0 = never
+  offload_ram_gb: 0          # RAM a mixture of experts (or any model with require_full_gpu: false) may spill into; 0 = never
+  ram_reserve_gb: 4          # RAM kept free on host/container (anti-swap cap when /proc/meminfo is readable)
   max_candidates: 20
   per_family: 3              # biggest fitting sizes tried per family
   required_capabilities: [completion, vision]   # [completion] for text-only apps
@@ -213,7 +214,7 @@ decision:
   min_improvement: 5
   max_regression: 3
   min_speed_ratio: 0.6
-  min_prompt_speed_ratio: 0.0   # 0 = off; minimum ratio of candidate prompt eval tok/s
+  min_prompt_speed_ratio: 0.0   # 0 = off; minimum ratio of candidate prompt eval tok/s (also checked before suites)
   max_avg_seconds: 0.0          # 0 = off; reject if any task averages over N s per case
   confirm_close: false          # re-run candidate and average if delta < min_improvement + confirm_margin
   confirm_margin: 3.0
@@ -237,6 +238,9 @@ ui:
   public_url: http://localhost:8097   # how your phone reaches modelwatch (buttons)
 ```
 
+To switch profiles (`gpu-only`, `moe-hybrid`, `cpu-hybrid`) without losing comments in your YAML file:
+`python3 scripts/tune-config.py /config/modelwatch.yml --preset moe-hybrid --dry-run` (remove `--dry-run` to apply; creates a `.bak` copy).
+
 **Environment variables** override the file (an empty variable is
 ignored), for docker-compose users:
 
@@ -249,7 +253,7 @@ ignored), for docker-compose users:
 | `MODELWATCH_SCHEDULE`, `MODELWATCH_RUN_ON_START`, `MODELWATCH_PORT`, `MODELWATCH_STATE_FILE`, `MODELWATCH_STATE_RETENTION_DAYS` | top level |
 | `MODELWATCH_CURRENT_MODEL`, `MODELWATCH_MAX_CASES` | top level |
 | `MODELWATCH_OLLAMA_URL`, `MODELWATCH_NUM_CTX`, `MODELWATCH_THINK`, `MODELWATCH_EMBED_MODELS` | `ollama.*` |
-| `MODELWATCH_VRAM_BUDGET_GB`, `MODELWATCH_MAX_DOWNLOAD_GB`, `MODELWATCH_MAX_CANDIDATES`, `MODELWATCH_MIN_PULLS`, `MODELWATCH_DISCOVERY_CONCURRENCY`, `MODELWATCH_HF_SEARCH`, `MODELWATCH_HF_AUTHORS`, `MODELWATCH_HF_TOKEN`, `MODELWATCH_EXTRA_MODELS`, `MODELWATCH_FAMILIES`, `MODELWATCH_REQUIRED_CAPABILITIES` | `discovery.*` (lists comma-separated) |
+| `MODELWATCH_VRAM_BUDGET_GB`, `MODELWATCH_MAX_DOWNLOAD_GB`, `MODELWATCH_OFFLOAD_RAM_GB`, `MODELWATCH_RAM_RESERVE_GB`, `MODELWATCH_MAX_CANDIDATES`, `MODELWATCH_MIN_PULLS`, `MODELWATCH_DISCOVERY_CONCURRENCY`, `MODELWATCH_HF_SEARCH`, `MODELWATCH_HF_AUTHORS`, `MODELWATCH_HF_TOKEN`, `MODELWATCH_EXTRA_MODELS`, `MODELWATCH_FAMILIES`, `MODELWATCH_REQUIRED_CAPABILITIES` | `discovery.*` (lists comma-separated) |
 | `MODELWATCH_MIN_IMPROVEMENT`, `MODELWATCH_MAX_REGRESSION`, `MODELWATCH_MIN_SPEED_RATIO`, `MODELWATCH_MIN_PROMPT_SPEED_RATIO`, `MODELWATCH_MAX_AVG_SECONDS`, `MODELWATCH_CONFIRM_CLOSE`, `MODELWATCH_CONFIRM_MARGIN`, `MODELWATCH_REQUIRE_FULL_GPU` | `decision.*` |
 | `MODELWATCH_ROLLBACK_ON_FAILURE` | `adopt.rollback_on_failure` |
 | `MODELWATCH_IDLE_RETRY_MIN`, `MODELWATCH_IDLE_MAX_HOURS` | `idle.*` |
