@@ -1043,5 +1043,148 @@ class ModelwatchExtraTests(unittest.TestCase):
         self.assertIn("overflow-wrap: anywhere", ui_html)
 
 
+    def test_ram_guardrail_moe_metadata_and_early_prompt_speed(self):
+        gib = config.GIB
+        # 1) /proc/meminfo parsing (MemAvailable preferred, MemFree fallback)
+        self.assertEqual(ollama._parse_meminfo_gb("MemTotal: 32000000 kB\nMemFree: 2097152 kB\nMemAvailable: 12582912 kB\n"), 12.0)
+        self.assertEqual(ollama._parse_meminfo_gb("MemTotal: 16000000 kB\nMemFree: 5242880 kB\n"), 5.0)
+        self.assertIsNone(ollama._parse_meminfo_gb("no mem here"))
+
+        # 2) Anti-swap RAM cap & non-MoE offload when require_full_gpu=False
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"offload_ram_gb": 12.0, "ram_reserve_gb": 4.0, "max_download_gb": 25.0},
+            "decision": {"require_full_gpu": True},
+        }, environ={}))
+        self.assertEqual(discovery.offload_gb("qwen4:35b-a3b", free_ram_gb=10.0), 6.0)
+        self.assertEqual(discovery.offload_gb("qwen4:35b-a3b", free_ram_gb=3.0), 0.0)
+        self.assertEqual(discovery.offload_gb("dense:14b", free_ram_gb=20.0), 0.0)
+        # require_full_gpu=False lets non-MoE models use RAM offload (still capped)
+        config.CFG["decision"]["require_full_gpu"] = False
+        self.assertEqual(discovery.offload_gb("dense:14b", free_ram_gb=10.0), 6.0)
+        config.CFG["decision"]["require_full_gpu"] = True
+
+        # 3) fit_reason returns why.ram_offload when RAM spill exceeds free_ram_gb - reserve
+        fit_over = {"size": 21 * gib, "size_vram": 9 * gib, "vram_gb": 9.5, "ram_free_gb": 10.0}
+        reason_over = discovery.fit_reason("qwen4:35b-a3b", fit_over)
+        self.assertIn("6.0", reason_over)
+        self.assertIn("RAM", reason_over)
+
+        # 4) is_moe_model_info detects *.expert_count > 1 and evaluate_model accepts MoE without -aXb
+        self.assertTrue(ollama.is_moe_model_info({"qwen4.expert_count": 64}))
+        self.assertFalse(ollama.is_moe_model_info({"llama.expert_count": 1}))
+        self.assertFalse(ollama.is_moe_model_info({"llama.block_count": 32}))
+        suites_run = []
+        with mock.patch.multiple(
+                ollama,
+                ollama=lambda path, *_a, **_k: {"capabilities": ["completion", "vision"],
+                                                "model_info": {"qwen4.expert_count": 64}},
+                measure_fit=lambda *_a, **_k: {"size": 18 * gib, "size_vram": 8 * gib, "vram_gb": 8.5,
+                                               "size_gb": 18.0, "gpu_pct": 44.4, "ram_free_gb": 20.0},
+                measure_speed=lambda *_a, **_k: {"tokens_per_s": 25.0, "prompt_tokens_per_s": 120.0}), \
+                mock.patch.object(suites, "run_suite", lambda _s, m, _p: suites_run.append(m) or {
+                    "tasks": {"c1": {"score": 90.0, "n": 1, "failed": 0}}}):
+            config.configure(config.build_config({
+                "state_file": self.state_file,
+                "discovery": {"offload_ram_gb": 12.0, "ram_reserve_gb": 4.0, "max_download_gb": 25.0},
+                "suites": [{"name": "s", "type": "cases", "cases": [{"id": "c1", "prompt": "hi", "scorer": "exact", "expect": "ok"}]}],
+            }, environ={}))
+            res_moe = engine.evaluate_model("qwen4:55b", {"case_hash": "h", "prepared": {"s": {}}}, download=False)
+        self.assertIsNone(res_moe.get("reason"))
+        self.assertTrue(res_moe["fit"]["is_moe"])
+        self.assertEqual(suites_run, ["qwen4:55b"])
+
+        # 5) Early prompt_tokens_per_s rejection skips suites and caches intrinsic_kind="prompt_speed"
+        suites_run.clear()
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "decision": {"min_speed_ratio": 0.5, "min_prompt_speed_ratio": 0.3},
+            "suites": [{"name": "s", "type": "cases", "cases": [{"id": "c1", "prompt": "hi", "scorer": "exact", "expect": "ok"}]}],
+        }, environ={}))
+        with mock.patch.multiple(
+                ollama,
+                ollama=lambda *_a, **_k: {"capabilities": ["completion", "vision"]},
+                measure_fit=lambda *_a, **_k: {"size": 4 * gib, "size_vram": 4 * gib, "vram_gb": 4.5,
+                                               "size_gb": 4.0, "gpu_pct": 100.0},
+                measure_speed=lambda *_a, **_k: {"tokens_per_s": 40.0, "prompt_tokens_per_s": 30.0}), \
+                mock.patch.object(suites, "run_suite", lambda _s, m, _p: suites_run.append(m) or {}):
+            res_ps = engine.evaluate_model(
+                "cpu:7b",
+                {"case_hash": "h", "prepared": {"s": {}},
+                 "speed_ref": {"model": "inc:1b", "tps": 40.0, "prompt_tps": 300.0}},
+                download=False,
+            )
+        self.assertEqual(res_ps["intrinsic_kind"], "prompt_speed")
+        self.assertEqual(suites_run, [])
+        st_ps = {"ignored": {}, "results": {}, "_incumbent": "inc:1b", "intrinsic": {
+            "cpu:7b@d1": {"kind": "prompt_speed", **res_ps["intrinsic_info"], "reason": res_ps["reason"]},
+        }}
+        self.assertIsNotNone(discovery.skip_reason(st_ps, "h2", "cpu:7b", "d1", 4 * gib))
+        config.CFG["decision"]["min_prompt_speed_ratio"] = 0.05
+        self.assertIsNone(discovery.skip_reason(st_ps, "h2", "cpu:7b", "d1", 4 * gib))
+        config.CFG["decision"]["min_prompt_speed_ratio"] = 0.0
+        self.assertIsNone(discovery.skip_reason(st_ps, "h2", "cpu:7b", "d1", 4 * gib))
+        config.CFG["decision"]["min_prompt_speed_ratio"] = 0.3
+        st_ps["_incumbent"] = "other:1b"
+        self.assertIsNone(discovery.skip_reason(st_ps, "h2", "cpu:7b", "d1", 4 * gib))
+
+        # 6) hf_families recognizes HF "moe" tag for offload_gb
+        hf_moe = [{"id": "org/super-30B-GGUF", "downloads": 5000, "pipeline_tag": "image-text-to-text",
+                   "tags": ["moe"], "siblings": [{"rfilename": "super-30B-Q4_K_M.gguf"}, {"rfilename": "mmproj-f16.gguf"}]}]
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"hf_search": 5, "hf_authors": [], "vram_budget_gb": 9.5,
+                          "offload_ram_gb": 12.0, "max_download_gb": 25.0},
+        }, environ={}))
+        out_hf = discovery.hf_families(
+            lambda u: (200, {}, json.dumps(hf_moe).encode()) if "pipeline_tag=image-text-to-text" in u and "sort=downloads" in u else (200, {}, b"[]"),
+            [],
+        )
+        self.assertEqual([e["name"] for e in out_hf], ["hf.co/org/super-30B-GGUF"])
+        self.assertTrue(out_hf[0]["moe"])
+
+    def test_tune_config_script(self):
+        script = os.path.join(_ROOT, "scripts", "tune-config.py")
+        src = os.path.join(_ROOT, "examples", "home-server.yml")
+        target = os.path.join(self._tmp.name, "modelwatch.yml")
+        with open(src, encoding="utf-8") as f:
+            orig_text = f.read()
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(orig_text)
+
+        # --dry-run does not modify the file
+        r_dry = subprocess.run([sys.executable, script, target, "--preset", "moe-hybrid",
+                                "--offload-ram-gb", "12", "--dry-run"], capture_output=True, text=True)
+        self.assertEqual(r_dry.returncode, 0, r_dry.stderr)
+        with open(target, encoding="utf-8") as f:
+            self.assertEqual(f.read(), orig_text)
+        self.assertIn("+  offload_ram_gb: 12", r_dry.stdout)
+
+        # Real apply creates .bak, preserves comments, validates cleanly
+        r_moe = subprocess.run([sys.executable, script, target, "--preset", "moe-hybrid",
+                                "--offload-ram-gb", "12"], capture_output=True, text=True)
+        self.assertEqual(r_moe.returncode, 0, r_moe.stderr)
+        self.assertTrue(os.path.exists(target + ".bak"))
+        cfg_moe = config.load_config(target, environ={})
+        self.assertEqual(cfg_moe["discovery"]["offload_ram_gb"], 12.0)
+        self.assertEqual(cfg_moe["discovery"]["ram_reserve_gb"], 4.0)
+        self.assertEqual(cfg_moe["discovery"]["max_download_gb"], 25.0)
+        self.assertEqual(cfg_moe["decision"]["min_prompt_speed_ratio"], 0.3)
+        self.assertEqual(cfg_moe["decision"]["max_avg_seconds"], 30.0)
+        self.assertTrue(cfg_moe["decision"]["require_full_gpu"])
+        with open(target, encoding="utf-8") as f:
+            updated_text = f.read()
+        self.assertIn("# modelwatch -- a home server", updated_text)
+
+        # Switch back to gpu-only
+        r_gpu = subprocess.run([sys.executable, script, target, "--preset", "gpu-only"],
+                               capture_output=True, text=True)
+        self.assertEqual(r_gpu.returncode, 0, r_gpu.stderr)
+        cfg_gpu = config.load_config(target, environ={})
+        self.assertEqual(cfg_gpu["discovery"]["offload_ram_gb"], 0.0)
+        self.assertEqual(cfg_gpu["discovery"]["max_download_gb"], 12.0)
+        self.assertTrue(cfg_gpu["decision"]["require_full_gpu"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -73,6 +73,7 @@ DEFAULTS = {
         # RAM a mixture of experts (35b-a3b, 16x17b...) may spill into when it
         # does not fit the VRAM budget; 0 = never.
         "offload_ram_gb": 0,
+        "ram_reserve_gb": 4.0,
         "max_candidates": 20,
         "per_family": 3,               # biggest fitting sizes tried per family
         "required_capabilities": ["completion", "vision"],
@@ -107,6 +108,7 @@ ENV_OVERRIDES = [
     ("VRAM_BUDGET_GB", ("discovery", "vram_budget_gb"), float),
     ("MAX_DOWNLOAD_GB", ("discovery", "max_download_gb"), float),
     ("OFFLOAD_RAM_GB", ("discovery", "offload_ram_gb"), float),
+    ("RAM_RESERVE_GB", ("discovery", "ram_reserve_gb"), float),
     ("MAX_CANDIDATES", ("discovery", "max_candidates"), int),
     ("PER_FAMILY", ("discovery", "per_family"), int),
     ("REQUIRED_CAPABILITIES", ("discovery", "required_capabilities"), list),
@@ -322,6 +324,7 @@ def validate_config(cfg, base_dir):
                                 (("discovery", "hf_min_downloads"), float, 0), (("discovery", "vram_budget_gb"), float, 0),
                                 (("discovery", "max_download_gb"), float, 0),
                                 (("discovery", "offload_ram_gb"), float, 0),
+                                (("discovery", "ram_reserve_gb"), float, 0),
                                 (("discovery", "max_candidates"), int, 0), (("discovery", "per_family"), int, 1),
                                 (("decision", "min_improvement"), float, None),
                                 (("decision", "max_regression"), float, 0),
@@ -651,6 +654,8 @@ MESSAGES = {
                     "{pct} % sur le GPU seulement ({on} Go sur {size} Go{free})"),
     "why.offload_free": (", {free} GB free before loading", ", {free} Go libres avant chargement"),
     "why.vram": ("{vram} GB of VRAM, budget {budget} GB", "{vram} Go de VRAM, budget {budget} Go"),
+    "why.ram_offload": ("RAM spill {ram} GB exceeds available RAM limit {limit} GB",
+                        "débordement RAM {ram} Go supérieur à la limite disponible {limit} Go"),
     "why.error": ("error: {err}", "erreur : {err}"),
     "why.no_common": ("no task evaluated on both it and the current model",
                       "aucune tâche évaluée à la fois sur lui et sur le modèle en place"),

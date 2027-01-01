@@ -28,7 +28,9 @@ def evaluate_model(model, ctx, digest=None, size=None, download=False, check_gat
     res["digest"] = res["digest"] or ollama.local_models().get(docker_env.full_name(model))
     if not skip_fit:
         ollama._check_cancelled()
-        caps = ollama.ollama("/api/show", {"model": model}, timeout=60).get("capabilities") or []
+        show = ollama.ollama("/api/show", {"model": model}, timeout=60)
+        caps = show.get("capabilities") or []
+        is_moe = ollama.is_moe_model_info(show.get("model_info"))
         res["capabilities"] = caps
         why = ollama.capability_reason(caps)
         if why:
@@ -37,8 +39,10 @@ def evaluate_model(model, ctx, digest=None, size=None, download=False, check_gat
             log(f"{model}: warning ({why})")
         _set_phase("vram", model)
         fit = ollama.measure_fit(model, res["digest"])
+        if is_moe:
+            fit["is_moe"] = True
         res["fit"] = fit
-        msg = discovery.fit_reason(model, fit)
+        msg = discovery.fit_reason(model, fit, is_moe=True if is_moe else None)
         if msg:
             if check_gates:
                 return dict(res, intrinsic=True, reason=msg, intrinsic_kind="vram")
@@ -48,10 +52,20 @@ def evaluate_model(model, ctx, digest=None, size=None, download=False, check_gat
     res["speed"] = ollama.measure_speed(model)
     # Too slow whatever its scores: no need to spend hours of GPU on the suites.
     ref, tps = ctx.get("speed_ref"), res["speed"].get("tokens_per_s")
-    if check_gates and ref and tps is not None and tps < CFG["decision"]["min_speed_ratio"] * ref["tps"]:
+    if check_gates and ref and ref.get("tps") and tps is not None \
+            and tps < CFG["decision"]["min_speed_ratio"] * ref["tps"]:
         return dict(res, intrinsic=True, reason=_("why.slow", tps=fmt(tps, 0), inc=fmt(ref["tps"], 0)),
                     intrinsic_kind="speed",
                     intrinsic_info={"tps": tps, "incumbent": ref["model"], "incumbent_tps": ref["tps"]})
+    ptps = res["speed"].get("prompt_tokens_per_s")
+    min_pr = CFG["decision"].get("min_prompt_speed_ratio", 0.0)
+    if check_gates and ref and min_pr > 0 and ref.get("prompt_tps") and ptps is not None \
+            and ptps < min_pr * ref["prompt_tps"]:
+        return dict(res, intrinsic=True,
+                    reason=_("why.slow_prompt", tps=fmt(ptps, 0), inc=fmt(ref["prompt_tps"], 0)),
+                    intrinsic_kind="prompt_speed",
+                    intrinsic_info={"prompt_tps": ptps, "incumbent": ref["model"],
+                                    "incumbent_prompt_tps": ref["prompt_tps"]})
     for suite in suite_list():
         ollama._check_cancelled()
         _set_phase("suite", f"{suite['label']} · {model}")
@@ -313,11 +327,13 @@ def _adhoc_candidates(only_models, state, inc):
             seen.append({"model": model, "family": name, "source": "adhoc", "skip": msg})
             continue
         offload_lim = discovery.offload_limit(state)
-        if size and (not discovery.fits_budget(size, model=model)
-                     or not discovery.fits_budget(size, state.get("vram_ceiling_gb"), model, offload_lim)):
+        free_ram = state.get("ram_free_gb")
+        if size and (not discovery.fits_budget(size, model=model, free_ram_gb=free_ram)
+                     or not discovery.fits_budget(size, state.get("vram_ceiling_gb"), model, offload_lim,
+                                                  free_ram_gb=free_ram)):
             lim_lbl = state.get("vram_ceiling_gb") or offload_lim
             why = (_("skip.too_big_free", gb=fmt(lim_lbl))
-                   if discovery.fits_budget(size, model=model) and lim_lbl
+                   if discovery.fits_budget(size, model=model, free_ram_gb=free_ram) and lim_lbl
                    else _("skip.too_big", gb=fmt(size / 1024 ** 3)))
             seen.append({"model": model, "family": name, "digest": digest, "size": size,
                          "source": "adhoc", "skip": why})
@@ -377,6 +393,11 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
     _set_phase("discovery")
     state = load_state()
     state["ollama_version"] = ollama.ollama_version()
+    if CFG["discovery"]["offload_ram_gb"] > 0 or not CFG["decision"]["require_full_gpu"]:
+        ram_gb = ollama.ram_available_gb()
+        if ram_gb is not None:
+            state["ram_free_gb"] = ram_gb
+            update_state(lambda st, r=ram_gb: st.__setitem__("ram_free_gb", r))
     try:
         inc_digest = ollama.local_models().get(docker_env.full_name(inc))
         installed = {ollama.norm_digest(inc_digest): inc} if inc_digest else {}
@@ -461,11 +482,13 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
         return
 
     inc_tps = (inc_res.get("speed") or {}).get("tokens_per_s")
-    if inc_tps and not only_models:        # a model tested by hand always gets its scores
-        ctx["speed_ref"] = {"model": docker_env.full_name(inc), "tps": inc_tps}
+    inc_ptps = _prompt_tps(inc_res)
+    if (inc_tps or inc_ptps) and not only_models:   # a model tested by hand always gets its scores
+        ctx["speed_ref"] = {"model": docker_env.full_name(inc), "tps": inc_tps, "prompt_tps": inc_ptps}
     st_live = load_state()
     live_ceiling = st_live.get("vram_ceiling_gb")
     live_offload = discovery.offload_limit(st_live)
+    live_ram = st_live.get("ram_free_gb")
     best = None
     for idx, cand in enumerate(candidates):
         ollama._check_cancelled()
@@ -477,7 +500,7 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
             log(f"GPU still busy: {len(candidates) - idx} candidate(s) left for the next run")
             break
         if (live_ceiling or live_offload) and cand.get("size") and not discovery.fits_budget(
-                cand["size"], live_ceiling, model, live_offload):
+                cand["size"], live_ceiling, model, live_offload, free_ram_gb=live_ram):
             why = _("skip.too_big_free", gb=fmt(live_ceiling or live_offload))
             log(f"{model}: {why}, skipped")
             seen.append(dict(cand, skip=why))
@@ -554,6 +577,7 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
             st_live = load_state()
             live_ceiling = st_live.get("vram_ceiling_gb")
             live_offload = discovery.offload_limit(st_live)
+            live_ram = st_live.get("ram_free_gb")
             run["candidates"].append(_summary(res))
             _save_run(run)
             ollama.unload_all(timeout=30, sleep=sleep)

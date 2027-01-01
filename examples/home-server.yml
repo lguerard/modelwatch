@@ -46,6 +46,7 @@ discovery:
   # Mixtures of experts (qwen4:35b-a3b...) half in RAM: only with that much RAM
   # really available (free -h), and max_download_gb raised to ~25.
   # offload_ram_gb: 12
+  # ram_reserve_gb: 4           # RAM kept free on host/container (anti-swap cap)
   max_candidates: 20
   per_family: 3              # biggest fitting sizes tried per family
   min_pulls: 2000
@@ -111,6 +112,8 @@ decision:
   min_improvement: 5
   max_regression: 3
   min_speed_ratio: 0.6
+  # min_prompt_speed_ratio: 0.3   # reject slow prompt-eval models (e.g. CPU offload) early
+  # max_avg_seconds: 30           # hard cap on average seconds per case
   require_full_gpu: true
 
 adopt:
