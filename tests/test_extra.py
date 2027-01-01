@@ -970,5 +970,78 @@ class ModelwatchExtraTests(unittest.TestCase):
             server.ollama_status = orig_up
 
 
+    def test_quant_preference_and_learned_offload_limit(self):
+        # 1) Same size_bucket prefers quantized tag over larger fp16/bf16; fp16 kept if alone
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"families": ["ministral-3"], "search_pages": [], "hf_search": 0, "per_family": 1},
+        }, environ={}))
+        tags_both = '<a href="/library/ministral-3:3b-instruct-2512-q8_0"></a><a href="/library/ministral-3:3b-instruct-2512-fp16"></a>'
+        tags_fp16 = '<a href="/library/ministral-3:3b-instruct-2512-fp16"></a>'
+
+        def fetch_q(body):
+            return lambda u: (200, {}, body.encode()) if "/library/ministral-3/tags" in u else (404, {}, b"")
+
+        def man_q(name, tag):
+            if name != "ministral-3":
+                return None
+            if tag == "3b-instruct-2512-q8_0":
+                return ("d-q8", int(4.0 * config.GIB))
+            if tag == "3b-instruct-2512-fp16":
+                return ("d-fp16", int(7.6 * config.GIB))
+            return None
+
+        st_empty = {"ignored": {}, "intrinsic": {}, "results": {}}
+        picked_both, _s, _n = discovery.discover(st_empty, "h1", "inc:1b", fetch_q(tags_both), man_q, limit=2)
+        self.assertEqual([c["model"] for c in picked_both], ["ministral-3:3b-instruct-2512-q8_0"])
+        picked_only, _s, _n = discovery.discover(st_empty, "h1", "inc:1b", fetch_q(tags_fp16), man_q, limit=2)
+        self.assertEqual([c["model"] for c in picked_only], ["ministral-3:3b-instruct-2512-fp16"])
+
+        # 2) Learned VRAM offload limit persists even when free_gb is measured directly
+        gib = config.GIB
+        st = {}
+        discovery.note_vram_ceiling(st, {
+            "size": int(7.5 * gib), "size_vram": int(6.8 * gib), "vram_gb": 7.6, "free_gb": 9.0,
+        })
+        self.assertEqual(st["vram_ceiling_gb"], 9.0)
+        self.assertEqual(st["vram_offload_gb"], 7.5)
+        lim = discovery.offload_limit(st)
+        self.assertEqual(lim, 7.5)
+        self.assertFalse(discovery.fits_budget(int(7.6 * gib), 9.0, "ministral-3:3b-fp16", lim))
+        self.assertTrue(discovery.fits_budget(int(6.3 * gib), 9.0, "qwen3-vl:4b-q8_0", lim))
+
+        # MoE with offload_ram_gb still passes within offload_limit + extra
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"offload_ram_gb": 6.0, "max_download_gb": 20.0},
+        }, environ={}))
+        self.assertTrue(discovery.fits_budget(int(12.0 * gib), 9.0, "qwen4:35b-a3b", lim))
+
+        # Lowering num_ctx bypasses offload_limit measured at larger context
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "ollama": {"num_ctx": 4096},
+        }, environ={}))
+        self.assertIsNone(discovery.offload_limit(st))
+
+        # Freeing > 0.5 GB VRAM clears stored offload limit
+        config.configure(config.build_config({"state_file": self.state_file}, environ={}))
+        discovery.note_vram_ceiling(st, {
+            "size": int(6.0 * gib), "size_vram": int(6.0 * gib), "vram_gb": 6.5, "free_gb": 9.8,
+        })
+        self.assertNotIn("vram_offload_gb", st)
+        self.assertNotIn("vram_offload_ctx", st)
+
+        # 3) llama3.2-vision (mllama) removed from DEFAULT_FAMILIES
+        self.assertNotIn("llama3.2-vision", config.DEFAULT_FAMILIES)
+
+        # 4) ui.html model names do not use word-break: break-all
+        ui_path = os.path.join(_ROOT, "ui.html")
+        with open(ui_path, encoding="utf-8") as f:
+            ui_html = f.read()
+        self.assertNotIn("word-break: break-all", ui_html)
+        self.assertIn("overflow-wrap: anywhere", ui_html)
+
+
 if __name__ == "__main__":
     unittest.main()
