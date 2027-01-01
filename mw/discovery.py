@@ -584,12 +584,33 @@ def model_requires(name, tag, fetch=None, config_digest=None):
     return str(req) if req else None
 
 
+_UNQUANTIZED_TAG = re.compile(r"(?:^|[-_])(?:fp16|bf16|f16)(?:$|[-_])", re.I)
+
+
+def _bucket_rank(entry):
+    tag = entry["model"].rsplit(":", 1)[-1]
+    return (entry["tier"], 1 if _UNQUANTIZED_TAG.search(tag) else 0, -entry["size"])
+
+
+def offload_limit(state):
+    """Smallest model file size (GB) known to offload on this card at current num_ctx, or None."""
+    if not CFG["decision"]["require_full_gpu"]:
+        return None
+    lim = state.get("vram_offload_gb")
+    if not lim:
+        return None
+    ctx = state.get("vram_offload_ctx")
+    if ctx and CFG["ollama"]["num_ctx"] < ctx:
+        return None
+    return float(lim)
+
+
 def _vram_headroom_gb():
     ctx_gb = max(0.7, 0.7 * CFG["ollama"]["num_ctx"] / 8192)
     return ctx_gb, max(1.0, ctx_gb + 0.3)
 
 
-def fits_budget(size_bytes, ceiling_gb=None, model=""):
+def fits_budget(size_bytes, ceiling_gb=None, model="", offload_limit_gb=None):
     """Does it fit? File size + context under the budget, and under
     the VRAM actually free as measured by previous runs (plus offload_ram_gb
     for a mixture of experts)."""
@@ -597,6 +618,8 @@ def fits_budget(size_bytes, ceiling_gb=None, model=""):
     ctx_gb, headroom = _vram_headroom_gb()
     gb, extra = size_bytes / GIB, offload_gb(model)
     if ceiling_gb and gb * 1.05 + ctx_gb > ceiling_gb + extra:
+        return False
+    if offload_limit_gb and gb >= offload_limit_gb + extra - 0.05:
         return False
     return gb <= d["vram_budget_gb"] - headroom + extra and gb <= d["max_download_gb"]
 
@@ -623,8 +646,21 @@ def note_vram_ceiling(state, fit):
     offloaded model gives the limit, a model that fits raises it if needed."""
     if not fit or not fit.get("size"):
         return
-    if fit["size_vram"] >= fit["size"] and fit.get("vram_gb"):
-        state["vram_max_fit_gb"] = max(state.get("vram_max_fit_gb") or 0, fit["vram_gb"])
+    size_gb = round(fit["size"] / GIB, 2)
+    if fit.get("free_gb") and state.get("vram_ceiling_gb") and fit["free_gb"] > state["vram_ceiling_gb"] + 0.5:
+        state.pop("vram_offload_gb", None)
+        state.pop("vram_offload_ctx", None)
+    if fit["size_vram"] >= fit["size"]:
+        if fit.get("vram_gb"):
+            state["vram_max_fit_gb"] = max(state.get("vram_max_fit_gb") or 0, fit["vram_gb"])
+        state["vram_max_fit_size_gb"] = max(state.get("vram_max_fit_size_gb") or 0, size_gb)
+        if state.get("vram_offload_gb") and size_gb >= state["vram_offload_gb"]:
+            state.pop("vram_offload_gb", None)
+            state.pop("vram_offload_ctx", None)
+    elif size_gb > (state.get("vram_max_fit_size_gb") or 0):
+        prev = state.get("vram_offload_gb")
+        state["vram_offload_gb"] = min(prev, size_gb) if prev else size_gb
+        state["vram_offload_ctx"] = CFG["ollama"]["num_ctx"]
     if fit.get("free_gb"):             # measured directly: card empty of Ollama models
         state["vram_ceiling_gb"] = fit["free_gb"]
         return
@@ -665,7 +701,7 @@ def intrinsic_skip_reason(entry, state, model=""):
 
 def skip_reason(state, case_hash, model, digest, size):
     """Why not (re)test this model; "previous" = already tested on other cases."""
-    if not fits_budget(size, model=model) or not fits_budget(size, state.get("vram_ceiling_gb"), model):
+    if not fits_budget(size, model=model) or not fits_budget(size, state.get("vram_ceiling_gb"), model, offload_limit(state)):
         return "budget"
     mfull = docker_env.full_name(model)
     keys = (f"{mfull}@{digest}", f"{model}@{digest}")
@@ -849,8 +885,8 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                         continue
                     if not fits_budget(size, model=model):
                         continue
-                    if not fits_budget(size, state.get("vram_ceiling_gb"), model):
-                        seen.append(dict(entry, skip=_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))))
+                    if not fits_budget(size, state.get("vram_ceiling_gb"), model, offload_limit(state)):
+                        seen.append(dict(entry, skip=_("skip.too_big_free", gb=fmt(state.get("vram_ceiling_gb") or offload_limit(state)))))
                         continue
                     reason = skip_reason(state, case_hash, model, digest, size)
                     if reason == "previous":
@@ -867,7 +903,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                                 break
                         continue
                     bkey = size_bucket(tag)
-                    if bkey not in found or (entry["tier"], -entry["size"]) < (found[bkey]["tier"], -found[bkey]["size"]):
+                    if bkey not in found or _bucket_rank(entry) < _bucket_rank(found[bkey]):
                         found[bkey] = entry
                     if is_hf:
                         if fam.get("base"):
@@ -903,8 +939,9 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                 continue
             skip = skip_reason(state, case_hash, model, digest, size)
             if skip == "budget":
-                msg = (_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))
-                       if fits_budget(size, model=model) and state.get("vram_ceiling_gb")
+                lim_lbl = state.get("vram_ceiling_gb") or offload_limit(state)
+                msg = (_("skip.too_big_free", gb=fmt(lim_lbl))
+                       if fits_budget(size, model=model) and lim_lbl
                        else _("skip.too_big", gb=fmt(size / GIB)))
                 seen.append(dict(entry, skip=msg))
             elif skip == "previous":

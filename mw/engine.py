@@ -312,10 +312,12 @@ def _adhoc_candidates(only_models, state, inc):
             notes.append(msg)
             seen.append({"model": model, "family": name, "source": "adhoc", "skip": msg})
             continue
+        offload_lim = discovery.offload_limit(state)
         if size and (not discovery.fits_budget(size, model=model)
-                     or not discovery.fits_budget(size, state.get("vram_ceiling_gb"), model)):
-            why = (_("skip.too_big_free", gb=fmt(state["vram_ceiling_gb"]))
-                   if discovery.fits_budget(size, model=model) and state.get("vram_ceiling_gb")
+                     or not discovery.fits_budget(size, state.get("vram_ceiling_gb"), model, offload_lim)):
+            lim_lbl = state.get("vram_ceiling_gb") or offload_lim
+            why = (_("skip.too_big_free", gb=fmt(lim_lbl))
+                   if discovery.fits_budget(size, model=model) and lim_lbl
                    else _("skip.too_big", gb=fmt(size / 1024 ** 3)))
             seen.append({"model": model, "family": name, "digest": digest, "size": size,
                          "source": "adhoc", "skip": why})
@@ -461,7 +463,9 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
     inc_tps = (inc_res.get("speed") or {}).get("tokens_per_s")
     if inc_tps and not only_models:        # a model tested by hand always gets its scores
         ctx["speed_ref"] = {"model": docker_env.full_name(inc), "tps": inc_tps}
-    live_ceiling = load_state().get("vram_ceiling_gb")
+    st_live = load_state()
+    live_ceiling = st_live.get("vram_ceiling_gb")
+    live_offload = discovery.offload_limit(st_live)
     best = None
     for idx, cand in enumerate(candidates):
         ollama._check_cancelled()
@@ -472,8 +476,9 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
             run["discovery"]["seen"] = seen[-100:]
             log(f"GPU still busy: {len(candidates) - idx} candidate(s) left for the next run")
             break
-        if live_ceiling and cand.get("size") and not discovery.fits_budget(cand["size"], live_ceiling, model):
-            why = _("skip.too_big_free", gb=fmt(live_ceiling))
+        if (live_ceiling or live_offload) and cand.get("size") and not discovery.fits_budget(
+                cand["size"], live_ceiling, model, live_offload):
+            why = _("skip.too_big_free", gb=fmt(live_ceiling or live_offload))
             log(f"{model}: {why}, skipped")
             seen.append(dict(cand, skip=why))
             run["discovery"]["seen"] = seen[:100]
@@ -546,7 +551,9 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
                         **(res.get("intrinsic_info") or {}),
                     }
             update_state(store)
-            live_ceiling = load_state().get("vram_ceiling_gb")
+            st_live = load_state()
+            live_ceiling = st_live.get("vram_ceiling_gb")
+            live_offload = discovery.offload_limit(st_live)
             run["candidates"].append(_summary(res))
             _save_run(run)
             ollama.unload_all(timeout=30, sleep=sleep)

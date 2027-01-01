@@ -25,7 +25,7 @@ DEFAULT_FAMILIES = [
     "llama4", "phi4-multimodal",
     "glm-4.5v", "glm-4.1v", "internvl3.5", "kimi-vl", "deepseek-vl2",
     "minicpm-v4.5", "granite3.3-vision", "aya-vision", "pixtral",
-    "gemma3", "gemma3-qat", "qwen2.5vl", "mistral-small3.1", "llama3.2-vision",
+    "gemma3", "gemma3-qat", "qwen2.5vl", "mistral-small3.1",
     "minicpm-v", "internvl3", "glm4v", "nemotron-nano-vl", "olmocr",
 ]
 
