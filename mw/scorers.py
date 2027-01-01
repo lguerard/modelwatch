@@ -209,7 +209,7 @@ def _norm_tool_calls(raw):
     return out
 
 
-def score_tool_call(tool_calls, scorer):
+def score_tool_call(tool_calls, scorer, reply_text=None):
     """(score 0-100, notes, failed) for Ollama message tool_calls against expected tool call(s)."""
     got = _norm_tool_calls(tool_calls)
     expect = scorer.get("expect")
@@ -224,7 +224,7 @@ def score_tool_call(tool_calls, scorer):
     else:
         expected = [c if isinstance(c, dict) else {"name": str(c)} for c in expect]
     if not got:
-        return 0.0, ["no tool call"], True
+        return 0.0, ["no tool call"], (reply_text is None or not str(reply_text).strip())
     remaining = list(got)
     total_frac, notes = 0.0, []
     for exp in expected:

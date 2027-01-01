@@ -365,6 +365,8 @@ def _run(run, dry, sleep, discover_fn, only_models=None):
         if h is None:
             h = f"counts:{json.dumps(p.get('counts') or {}, sort_keys=True)}"
         hash_parts.append(f"{s['name']}={h}")
+        if "think" in s and s["type"] != "cases":
+            hash_parts.append(f"{s['name']}.think={s['think']}")
     run["case_hash"] = hashlib.sha256("|".join(hash_parts).encode()).hexdigest()[:16]
     ctx = {"case_hash": run["case_hash"], "prepared": prepared}
 

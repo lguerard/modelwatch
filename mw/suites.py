@@ -250,7 +250,7 @@ def run_cases_suite(suite, model, ctx):
             msg = resp.get("message") or {}
             text = msg.get("content") or ""
             if case["scorer"]["type"] == "tool_call":
-                score, notes, failed = scorers.score_tool_call(msg.get("tool_calls") or [], case["scorer"])
+                score, notes, failed = scorers.score_tool_call(msg.get("tool_calls") or [], case["scorer"], reply_text=text)
             else:
                 score, notes, failed = scorers.score_reply(text, case["scorer"])
             tokens += int(resp.get("eval_count") or 0)
