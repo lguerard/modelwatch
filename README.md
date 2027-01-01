@@ -45,10 +45,12 @@ and only bothers you when one is clearly better. Then you switch every app
   `.env` files and recreates their services with their own compose files,
   then offers **Revert**. No adopt target? You get recommendations only.
 - **A web interface** (phone first, light and dark, English and French):
-  the recommendation, your current model's score per app and task, every
-  candidate with expandable per-task breakdown and manual Adopt/Ignore,
-  ignored-model restoration, *run now* / *stop*, ad-hoc single-model
-  testing, run history with logs, and the run frequency.
+  recommendation spotlight, KPI telemetry strip, current model score ring
+  per app and task, dual-view Benchmark Visualizer (suite bars and quality
+  vs speed scatter plot), filterable/searchable candidates with expandable
+  per-task breakdown and manual Adopt/Ignore, ignored-model restoration,
+  *run now* / *stop*, ad-hoc single-model testing, run history with logs
+  and discovery source badges, and the run frequency.
 - **Small.** Dependency-free Python standard-library codebase (`modelwatch.py`
   and `mw/`), one HTML page, on the `docker:cli` image.
 
@@ -102,23 +104,22 @@ A run (the 1st of the month at 04:00 by default):
 2. **Reads the current model**: the first key of the first adopt target's
    `.env` file, else `current_model`. Warns when your apps disagree.
 3. **Counts the cases** of every suite (a *dry run*: no model called).
-4. **Discovers candidates**: your extra models and your current family
-   first, then curated families, then ollama.com (`search_page_count`
-   pages of newest and popular interleaved, at least `min_pulls`)
-   interleaved with GGUF repositories on Hugging Face that Ollama can pull
-   (`hf.co/<repo>:<quant>`): the most downloaded (at least
-   `hf_min_downloads`) and the trending ones across text and multimodal
-   pipelines, so new models are seen before they are popular (`hf_search`,
-   up to 3 uploaders per base model; a repository needs one of `hf_quants`
-   and, when vision is required, an `mmproj` projector, checked from its
-   file list before any download). The size comes from the registry
-   manifest; a model must weigh at most `vram_budget_gb` minus context
-   headroom and `max_download_gb`. `max_candidates` per run, different
-   models first: every family's biggest size before any second size (up to
-   `per_family` sizes). Already-scored ones (same digest, same cases),
-   ignored ones, models already installed under another tag, and models
-   that did not fit before are skipped; the log says why each one was set
-   aside.
+4. **Discovers candidates**: your extra models, your current family, and
+   speculative next-generation successors (e.g. `gemma4` → `gemma5`)
+   first, then curated families interleaved 2:1 with ollama.com
+   (`search_page_count` pages of newest and popular, at least `min_pulls`)
+   and GGUF repositories on Hugging Face (`hf.co/<repo>:<quant>`): the most
+   downloaded (at least `hf_min_downloads`), trending ones, and fresh
+   `lastModified` releases from trusted quantizers (`hf_authors`) across
+   text and multimodal pipelines, so new models are seen on day 0. A repo
+   needs one of `hf_quants` (or a dynamically detected quant fallback) and,
+   when vision is required, an `mmproj`/`projector` file checked before any
+   download. The size comes from the registry manifest; a model must weigh
+   at most `vram_budget_gb` minus context headroom and `max_download_gb`.
+   `max_candidates` per run, different models first (up to `per_family`
+   sizes). Already-scored ones (same digest, same cases), ignored ones,
+   models already installed under another tag, and models that did not fit
+   before are skipped; the log says why each one was set aside.
    Models that need a newer Ollama than yours are skipped before any
    download (the next ones take their place) and you are told to update;
    they are tried again once Ollama is updated.
@@ -185,8 +186,9 @@ discovery:
   concurrency: 6             # parallel discovery fetches (1 = sequential)
   hf_search: 60              # Hugging Face GGUF repositories looked at (0 = off)
   hf_min_downloads: 1000
+  hf_authors: [unsloth, ggml-org, bartowski, lmstudio-community]   # day-0 lastModified GGUF releases
   hf_token: ""               # optional HF read token (sent only to Hugging Face hosts)
-  hf_quants: [Q8_0, UD-Q6_K_XL, Q6_K, UD-Q5_K_XL, Q5_K_M, Q5_K_S, Q4_K_M, UD-Q4_K_XL, Q4_K_L, Q4_K_S, IQ4_NL, IQ4_XS, Q4_0, UD-Q3_K_XL, Q3_K_L, Q3_K_M, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, UD-Q2_K_XL]
+  hf_quants: [Q8_0, UD-Q6_K_XL, Q6_K, UD-Q5_K_XL, Q5_K_M, Q5_K_S, Q4_K_M, UD-Q4_K_XL, Q4_K_L, Q4_K_S, IQ4_NL, IQ4_XS, Q4_0, UD-Q3_K_XL, Q3_K_L, Q3_K_M, IQ3_M, IQ3_S, IQ3_XS, IQ3_XXS, UD-Q2_K_XL, UD-Q2_K_L, Q2_K_L, Q2_K, UD-IQ2_M, IQ2_M, TQ2_0, TQ1_0]
                              # first one that fits is used: highest precision first, smaller quants when needed
   extra_models: []           # e.g. [hf.co/org/repo-GGUF:Q4_K_M, name:tag]
   vram_budget_gb: 9.5
@@ -237,7 +239,7 @@ ignored), for docker-compose users:
 | `MODELWATCH_SCHEDULE`, `MODELWATCH_RUN_ON_START`, `MODELWATCH_PORT`, `MODELWATCH_STATE_FILE`, `MODELWATCH_STATE_RETENTION_DAYS` | top level |
 | `MODELWATCH_CURRENT_MODEL`, `MODELWATCH_MAX_CASES` | top level |
 | `MODELWATCH_OLLAMA_URL`, `MODELWATCH_NUM_CTX`, `MODELWATCH_THINK`, `MODELWATCH_EMBED_MODELS` | `ollama.*` |
-| `MODELWATCH_VRAM_BUDGET_GB`, `MODELWATCH_MAX_DOWNLOAD_GB`, `MODELWATCH_MAX_CANDIDATES`, `MODELWATCH_MIN_PULLS`, `MODELWATCH_DISCOVERY_CONCURRENCY`, `MODELWATCH_HF_SEARCH`, `MODELWATCH_HF_TOKEN`, `MODELWATCH_EXTRA_MODELS`, `MODELWATCH_FAMILIES`, `MODELWATCH_REQUIRED_CAPABILITIES` | `discovery.*` (lists comma-separated) |
+| `MODELWATCH_VRAM_BUDGET_GB`, `MODELWATCH_MAX_DOWNLOAD_GB`, `MODELWATCH_MAX_CANDIDATES`, `MODELWATCH_MIN_PULLS`, `MODELWATCH_DISCOVERY_CONCURRENCY`, `MODELWATCH_HF_SEARCH`, `MODELWATCH_HF_AUTHORS`, `MODELWATCH_HF_TOKEN`, `MODELWATCH_EXTRA_MODELS`, `MODELWATCH_FAMILIES`, `MODELWATCH_REQUIRED_CAPABILITIES` | `discovery.*` (lists comma-separated) |
 | `MODELWATCH_MIN_IMPROVEMENT`, `MODELWATCH_MAX_REGRESSION`, `MODELWATCH_MIN_SPEED_RATIO`, `MODELWATCH_MIN_PROMPT_SPEED_RATIO`, `MODELWATCH_MAX_AVG_SECONDS`, `MODELWATCH_CONFIRM_CLOSE`, `MODELWATCH_CONFIRM_MARGIN`, `MODELWATCH_REQUIRE_FULL_GPU` | `decision.*` |
 | `MODELWATCH_ROLLBACK_ON_FAILURE` | `adopt.rollback_on_failure` |
 | `MODELWATCH_IDLE_RETRY_MIN`, `MODELWATCH_IDLE_MAX_HOURS` | `idle.*` |
