@@ -281,12 +281,13 @@ def hf_families(fetch, notes):
         if require_proj and not projector:
             continue
         params = _hf_repo_params(repo_name)
+        is_moe = bool(_MOE.search(repo)) or any(t.lower() in ("moe", "mixture-of-experts") for t in tags)
         repo_min_bpp = min((_quant_min_gb_per_b(q) for q in quants), default=min_bpp) if quants else min_bpp
-        if params and params * repo_min_bpp > d["vram_budget_gb"] + offload_gb(repo):
+        if params and params * repo_min_bpp > d["vram_budget_gb"] + offload_gb(repo, is_moe=is_moe):
             continue
         base_counts[base] = base_counts.get(base, 0) + 1
         caps = ["vision"] if (vision or projector or pipe in ("image-text-to-text", "any-to-any")) else []
-        out.append({"name": f"hf.co/{repo}", "caps": caps, "sizes": [],
+        out.append({"name": f"hf.co/{repo}", "caps": caps, "sizes": [], "moe": is_moe,
                     "pulls": item.get("downloads"), "source": "huggingface", "quants": quants, "base": base})
         if len(base_counts) >= d["hf_search"]:
             break
@@ -457,14 +458,25 @@ def _quant_min_gb_per_b(tag):
     return 0.22
 
 
-_MOE = re.compile(r"(?<![a-z0-9])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b)(?![a-z0-9])", re.I)
+_MOE = re.compile(r"(?<![a-z0-9])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b|moe|mixtral)(?![a-z0-9])", re.I)
 
 
-def offload_gb(model):
-    """RAM this model may spill into: only a mixture of experts, recognised by
-    its name ("35b-a3b", "16x17b"), whose few active parameters keep it usable
-    half on the CPU."""
-    return float(CFG["discovery"]["offload_ram_gb"] or 0) if _MOE.search(model or "") else 0.0
+def offload_gb(model, is_moe=None, free_ram_gb=None):
+    """RAM this model may spill into: a mixture of experts (by name, HF tag,
+    or GGUF expert_count), or any model when require_full_gpu is False,
+    capped by available RAM minus ram_reserve_gb when measured."""
+    cfg_off = float(CFG["discovery"]["offload_ram_gb"] or 0)
+    if cfg_off <= 0:
+        return 0.0
+    allowed = (not CFG["decision"]["require_full_gpu"]) or (
+        is_moe if is_moe is not None else bool(_MOE.search(model or ""))
+    )
+    if not allowed:
+        return 0.0
+    if free_ram_gb is not None:
+        reserve = float(CFG["discovery"].get("ram_reserve_gb") or 0)
+        return round(min(cfg_off, max(0.0, float(free_ram_gb) - reserve)), 2)
+    return cfg_off
 
 
 def is_moe_tag(tag):
@@ -500,14 +512,16 @@ def size_bucket(tag):
     return (r, m[1] if m else "")
 
 
-def plausible_tags(tags, budget_gb=None):
+def plausible_tags(tags, budget_gb=None, free_ram_gb=None):
     """Tags worth measuring: normal sizes and quantizations that can plausibly fit the budget."""
     budget_gb = CFG["discovery"]["vram_budget_gb"] if budget_gb is None else budget_gb
     valid = [t for t in tags if not _TAG_UNSUPPORTED.search(t)]
     keep = [t for t in valid if t != "latest"
             and (re.match(r"^(?:mini|nano|small|flash|lite|tiny|edge|air|fast|bolt|lightning|scout|vision|vl)(?:$|[-_])", t, re.I)
                  or (size_rank(t) > 0
-                     and (is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= budget_gb + offload_gb(t))))]
+                     and (is_moe_tag(t)
+                          or size_rank(t) * _quant_min_gb_per_b(t)
+                          <= budget_gb + offload_gb(t, free_ram_gb=free_ram_gb))))]
     return (keep or valid)[:80]
 
 
@@ -610,13 +624,13 @@ def _vram_headroom_gb():
     return ctx_gb, max(1.0, ctx_gb + 0.3)
 
 
-def fits_budget(size_bytes, ceiling_gb=None, model="", offload_limit_gb=None):
+def fits_budget(size_bytes, ceiling_gb=None, model="", offload_limit_gb=None, is_moe=None, free_ram_gb=None):
     """Does it fit? File size + context under the budget, and under
     the VRAM actually free as measured by previous runs (plus offload_ram_gb
-    for a mixture of experts)."""
+    for a mixture of experts, capped by available RAM)."""
     d = CFG["discovery"]
     ctx_gb, headroom = _vram_headroom_gb()
-    gb, extra = size_bytes / GIB, offload_gb(model)
+    gb, extra = size_bytes / GIB, offload_gb(model, is_moe=is_moe, free_ram_gb=free_ram_gb)
     if ceiling_gb and gb * 1.05 + ctx_gb > ceiling_gb + extra:
         return False
     if offload_limit_gb and gb >= offload_limit_gb + extra - 0.05:
@@ -624,17 +638,25 @@ def fits_budget(size_bytes, ceiling_gb=None, model="", offload_limit_gb=None):
     return gb <= d["vram_budget_gb"] - headroom + extra and gb <= d["max_download_gb"]
 
 
-def fit_reason(model, fit):
+def fit_reason(model, fit, is_moe=None, free_ram_gb=None):
     """Why the measured fit rules the model out, or None.
 
-    A mixture of experts may spill up to offload_ram_gb into RAM: Ollama then
-    takes only the VRAM that is free, so the VRAM budget does not apply.
+    A mixture of experts (or any model when require_full_gpu is False) may
+    spill up to offload_ram_gb into RAM (capped by free RAM minus reserve):
+    Ollama then takes only the VRAM that is free, so the VRAM budget does
+    not apply.
     """
     size, vram = fit.get("size", 0), fit.get("size_vram", 0)
-    if vram < size and size - vram <= offload_gb(model) * GIB:
-        return None
-    if CFG["decision"]["require_full_gpu"] and vram < size:
-        return ollama.offload_reason(fit)
+    moe_flag = is_moe if is_moe is not None else fit.get("is_moe")
+    ram_free = free_ram_gb if free_ram_gb is not None else fit.get("ram_free_gb")
+    eff_offload = offload_gb(model, is_moe=moe_flag, free_ram_gb=ram_free)
+    if vram < size:
+        if eff_offload > 0 and size - vram <= eff_offload * GIB:
+            return None
+        if offload_gb(model, is_moe=moe_flag) > 0 and ram_free is not None:
+            return _("why.ram_offload", ram=fmt((size - vram) / GIB), limit=fmt(eff_offload))
+        if CFG["decision"]["require_full_gpu"]:
+            return ollama.offload_reason(fit)
     budget = CFG["discovery"]["vram_budget_gb"]
     if fit.get("vram_gb", 0) > budget:
         return _("why.vram", vram=fmt(fit["vram_gb"]), budget=fmt(budget))
@@ -646,6 +668,8 @@ def note_vram_ceiling(state, fit):
     offloaded model gives the limit, a model that fits raises it if needed."""
     if not fit or not fit.get("size"):
         return
+    if fit.get("ram_free_gb") is not None:
+        state["ram_free_gb"] = fit["ram_free_gb"]
     size_gb = round(fit["size"] / GIB, 2)
     if fit.get("free_gb") and state.get("vram_ceiling_gb") and fit["free_gb"] > state["vram_ceiling_gb"] + 0.5:
         state.pop("vram_offload_gb", None)
@@ -686,22 +710,32 @@ def intrinsic_skip_reason(entry, state, model=""):
             ceiling = state.get("vram_ceiling_gb")
             if ceiling and fit.get("free_gb") and ceiling > fit["free_gb"] + 0.5:
                 return None
-        return fit_reason(model, fit)
+        return fit_reason(model, fit, free_ram_gb=state.get("ram_free_gb"))
     if kind == "speed":                # against another current model, or a looser ratio: retry
         inc, tps, inc_tps = state.get("_incumbent"), entry.get("tps"), entry.get("incumbent_tps")
         if (inc and entry.get("incumbent") != inc) or tps is None or not inc_tps \
                 or tps >= CFG["decision"]["min_speed_ratio"] * inc_tps:
             return None
         return _("why.slow", tps=fmt(tps, 0), inc=fmt(inc_tps, 0))
+    if kind == "prompt_speed":         # against another current model, or a looser/disabled ratio: retry
+        inc, ptps, inc_ptps = state.get("_incumbent"), entry.get("prompt_tps"), entry.get("incumbent_prompt_tps")
+        min_pr = CFG["decision"].get("min_prompt_speed_ratio", 0.0)
+        if (inc and entry.get("incumbent") != inc) or min_pr <= 0 or ptps is None or not inc_ptps \
+                or ptps >= min_pr * inc_ptps:
+            return None
+        return _("why.slow_prompt", tps=fmt(ptps, 0), inc=fmt(inc_ptps, 0))
     if kind == "load":                 # another Ollama may know this architecture
         have = state.get("ollama_version")
         return entry.get("reason") if not have or have == entry.get("ollama_version") else None
     return entry.get("reason")
 
 
-def skip_reason(state, case_hash, model, digest, size):
+def skip_reason(state, case_hash, model, digest, size, is_moe=None):
     """Why not (re)test this model; "previous" = already tested on other cases."""
-    if not fits_budget(size, model=model) or not fits_budget(size, state.get("vram_ceiling_gb"), model, offload_limit(state)):
+    free_ram = state.get("ram_free_gb")
+    if not fits_budget(size, model=model, is_moe=is_moe, free_ram_gb=free_ram) \
+            or not fits_budget(size, state.get("vram_ceiling_gb"), model, offload_limit(state),
+                               is_moe=is_moe, free_ram_gb=free_ram):
         return "budget"
     mfull = docker_env.full_name(model)
     keys = (f"{mfull}@{digest}", f"{model}@{digest}")
@@ -815,6 +849,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
 
     seen, picked, hf_bases_covered = [], [], set()
     _ctx_gb, headroom = _vram_headroom_gb()
+    free_ram = state.get("ram_free_gb")
     with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
         for fam in ordered_fams:
             curated_fams = {c["family"] for c in picked if c["tier"] == 0 and c["source"] not in ("ollama.com", "huggingface")}
@@ -828,6 +863,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
             if not wants_family(fam):
                 continue
             is_hf = fam.get("source") == "huggingface"
+            fam_moe = fam.get("moe") if is_hf else None
             if is_hf:
                 if fam.get("base") and fam["base"] in hf_bases_covered:
                     continue
@@ -835,14 +871,14 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                 hf_params = _hf_repo_params(fam["name"].split("/")[-1])
                 cand_tags = [t for t in raw_names
                              if not (hf_params and hf_params * _quant_min_gb_per_b(t)
-                                     > d["vram_budget_gb"] + offload_gb(fam["name"]))]
+                                     > d["vram_budget_gb"] + offload_gb(fam["name"], is_moe=fam_moe, free_ram_gb=free_ram))]
                 probed = False
             else:
                 tags, absent = reg_cache.get(fam["name"]) or _registry_tags_status(fam["name"], fetch)
                 if tags is not None:
-                    cand_tags = [t for t in plausible_tags(tags)
+                    cand_tags = [t for t in plausible_tags(tags, free_ram_gb=free_ram)
                                  if is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t)
-                                 <= d["vram_budget_gb"] + offload_gb(t)]
+                                 <= d["vram_budget_gb"] + offload_gb(t, free_ram_gb=free_ram)]
                     probed = False
                 elif absent and not fam.get("sizes") and not get_manifest(fam["name"], "latest"):
                     cand_tags = []
@@ -850,7 +886,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                 else:
                     cand_tags = [t for t in probe_tags(fam["name"], fam.get("sizes") or (), get_manifest)
                                  if is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t)
-                                 <= d["vram_budget_gb"] + offload_gb(t)]
+                                 <= d["vram_budget_gb"] + offload_gb(t, free_ram_gb=free_ram)]
                     probed = True
             if conc > 1 and not is_hf and not probed and len(cand_tags) > 1:
                 list(pool.map(lambda t: get_manifest(fam["name"], t), cand_tags))
@@ -883,12 +919,13 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                             stopped_hf = True
                             break
                         continue
-                    if not fits_budget(size, model=model):
+                    if not fits_budget(size, model=model, is_moe=fam_moe, free_ram_gb=free_ram):
                         continue
-                    if not fits_budget(size, state.get("vram_ceiling_gb"), model, offload_limit(state)):
+                    if not fits_budget(size, state.get("vram_ceiling_gb"), model, offload_limit(state),
+                                       is_moe=fam_moe, free_ram_gb=free_ram):
                         seen.append(dict(entry, skip=_("skip.too_big_free", gb=fmt(state.get("vram_ceiling_gb") or offload_limit(state)))))
                         continue
-                    reason = skip_reason(state, case_hash, model, digest, size)
+                    reason = skip_reason(state, case_hash, model, digest, size, is_moe=fam_moe)
                     if reason == "previous":
                         entry["tier"] = 1   # evaluated before, on other cases: only if there is room left
                     elif reason:
@@ -941,7 +978,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
             if skip == "budget":
                 lim_lbl = state.get("vram_ceiling_gb") or offload_limit(state)
                 msg = (_("skip.too_big_free", gb=fmt(lim_lbl))
-                       if fits_budget(size, model=model) and lim_lbl
+                       if fits_budget(size, model=model, free_ram_gb=free_ram) and lim_lbl
                        else _("skip.too_big", gb=fmt(size / GIB)))
                 seen.append(dict(entry, skip=msg))
             elif skip == "previous":

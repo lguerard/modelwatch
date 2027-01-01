@@ -369,6 +369,56 @@ def gpu_memory_mib():
         return None
 
 
+def is_moe_model_info(info):
+    """True when /api/show model_info reports a Mixture of Experts (expert_count > 1)."""
+    if not isinstance(info, dict):
+        return False
+    for k, v in info.items():
+        if str(k).endswith(".expert_count"):
+            try:
+                if int(v) > 1:
+                    return True
+            except (TypeError, ValueError):
+                pass
+    return False
+
+
+def _parse_meminfo_gb(text):
+    """Parse MemAvailable (fallback MemFree) in kB from /proc/meminfo -> GB, or None."""
+    avail, free = None, None
+    for line in (text or "").splitlines():
+        m = re.match(r"^(MemAvailable|MemFree):\s*(\d+)\s*kB", line, re.I)
+        if not m:
+            continue
+        kb = int(m[2])
+        if m[1].lower() == "memavailable":
+            avail = kb
+        elif free is None:
+            free = kb
+    kb = avail if avail is not None else free
+    return round(kb / (1024 * 1024), 2) if kb is not None else None
+
+
+def ram_available_gb():
+    """Available system RAM in GB (via docker exec in the Ollama container or local /proc/meminfo), or None."""
+    gm = CFG["ollama"]["gpu_memory"]
+    mode = gm["mode"]
+    if mode == "auto":
+        mode = "local" if shutil.which("nvidia-smi") else ("docker" if gm.get("container") else "local")
+    if mode == "docker" and gm.get("container"):
+        cid = docker_env.find_container(gm["container"])
+        if cid:
+            code, out, _e = docker_env.docker("exec", cid, "cat", "/proc/meminfo", timeout=15)
+            if code == 0:
+                return _parse_meminfo_gb(out)
+        return None
+    try:
+        with open("/proc/meminfo", encoding="utf-8") as f:
+            return _parse_meminfo_gb(f.read())
+    except OSError:
+        return None
+
+
 def unload_all(timeout=60, sleep=time.sleep):
     """Unload everything and WAIT until /api/ps is empty: Ollama unloads
     asynchronously, the VRAM is only given back after the answer."""
@@ -387,6 +437,9 @@ def measure_fit(model, digest=None, sleep=time.sleep):
     (/api/ps) and VRAM really used (nvidia-smi before/after, when available)."""
     unload_all(sleep=sleep)
     before = gpu_memory_mib()
+    before_ram = None
+    if CFG["discovery"]["offload_ram_gb"] > 0 or not CFG["decision"]["require_full_gpu"]:
+        before_ram = ram_available_gb()
     loaded = ollama("/api/generate", {"model": model, "prompt": "", "keep_alive": "2m",
                                       "options": {"num_ctx": CFG["ollama"]["num_ctx"]}}, timeout=1200)
     entry = None
@@ -412,6 +465,8 @@ def measure_fit(model, digest=None, sleep=time.sleep):
         fit["smi_gb"] = round(max(0, after[0] - before[0]) / 1024, 2)
         fit["free_gb"] = round((before[1] - before[0]) / 1024, 2)
         fit["vram_gb"] = max(fit["vram_gb"], fit["smi_gb"])
+    if before_ram is not None:
+        fit["ram_free_gb"] = before_ram
     return fit
 
 
