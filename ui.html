@@ -8,361 +8,854 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Cpath d='M9 21l4-6 4 3 6-9' stroke='white' stroke-width='2.6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <style>
 :root {
-  --bg: #f5f6f8; --panel: #ffffff; --panel-2: #fafbfc; --line: #e7e9ee; --line-2: #eff1f4;
-  --text: #121620; --muted: #687080; --faint: #a1a7b3;
-  --accent: #0d9488; --accent-soft: #e6f6f4; --accent-ink: #ffffff;
-  --ok: #15a34a; --ok-soft: #e8f7ee; --warn: #c2700a; --warn-soft: #fdf3e3;
-  --bad: #d92d2d; --bad-soft: #fdecec; --info: #2563eb; --info-soft: #e9f0fe;
-  --shadow: 0 1px 2px rgba(16,24,40,.04), 0 1px 3px rgba(16,24,40,.06);
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-  --r: 14px;
+  --bg: #f4f6f9;
+  --panel: #ffffff;
+  --panel-2: #f8fafc;
+  --content: #f1f4f8;
+  --line: #e2e8f0;
+  --line-2: #edf2f7;
+  --text: #0f172a;
+  --muted: #5b667a;
+  --faint: #8b95a7;
+  --primary: #0f766e;
+  --primary-hover: #0d625c;
+  --primary-ink: #ffffff;
+  --primary-soft: #e6f6f4;
+  --ok: #059669;
+  --ok-ink: #ffffff;
+  --ok-soft: #e8f8f1;
+  --warn: #b45309;
+  --warn-soft: #fef3e2;
+  --bad: #dc2626;
+  --bad-soft: #feecec;
+  --info: #2563eb;
+  --info-soft: #eaf1ff;
+  --chart-1: #0f766e;
+  --chart-2: #64748b;
+  --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 12px 30px -18px rgba(15, 23, 42, .18);
+  --shadow-hero: 0 1px 2px rgba(15, 23, 42, .04), 0 18px 42px -22px rgba(5, 150, 105, .28);
+  --shadow-btn: 0 1px 2px rgba(15, 23, 42, .08), 0 6px 14px -6px rgba(15, 118, 110, .42);
+  --shadow-ok: 0 1px 2px rgba(15, 23, 42, .08), 0 8px 18px -8px rgba(5, 150, 105, .48);
+  --mono: "Fira Code", ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  --sans: "Fira Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --r: 16px;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #0b0d12; --panel: #12151c; --panel-2: #151922; --line: #222734; --line-2: #1a1e28;
-    --text: #e8eaf0; --muted: #949bab; --faint: #5e6575;
-    --accent: #2dd4bf; --accent-soft: #0f2a28; --accent-ink: #0b0d12;
-    --ok: #34d17a; --ok-soft: #10261a; --warn: #f2a33a; --warn-soft: #2a1f0d;
-    --bad: #f47272; --bad-soft: #2c1414; --info: #6ea8ff; --info-soft: #121f36;
-    --shadow: none;
+    --bg: #0a0d12;
+    --panel: #11161f;
+    --panel-2: #161c28;
+    --content: #0e131b;
+    --line: #232c3b;
+    --line-2: #1b2230;
+    --text: #eef2f7;
+    --muted: #98a3b5;
+    --faint: #647084;
+    --primary: #2dd4bf;
+    --primary-hover: #5eead4;
+    --primary-ink: #081214;
+    --primary-soft: #0d2b28;
+    --ok: #34d399;
+    --ok-ink: #052e1e;
+    --ok-soft: #0c261d;
+    --warn: #fbbf24;
+    --warn-soft: #2a1e0a;
+    --bad: #f87171;
+    --bad-soft: #2c1416;
+    --info: #60a5fa;
+    --info-soft: #101f36;
+    --chart-1: #2dd4bf;
+    --chart-2: #94a3b8;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .24), 0 14px 32px -20px rgba(0, 0, 0, .6);
+    --shadow-hero: 0 1px 2px rgba(0, 0, 0, .28), 0 18px 42px -22px rgba(52, 211, 153, .22);
+    --shadow-btn: 0 1px 2px rgba(0, 0, 0, .22), 0 6px 16px -6px rgba(45, 212, 191, .35);
+    --shadow-ok: 0 1px 2px rgba(0, 0, 0, .22), 0 8px 18px -8px rgba(52, 211, 153, .38);
   }
 }
-* { box-sizing: border-box; }
+
+*, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
-html, body { overflow-x: hidden; }
+html, body { overflow-x: hidden; margin: 0; padding: 0; }
 body {
-  margin: 0; background: var(--bg); color: var(--text);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background-color: var(--bg);
+  background-image: radial-gradient(
+    ellipse 82% 360px at 50% -120px,
+    color-mix(in srgb, var(--primary) 11%, transparent),
+    transparent 72%
+  );
+  background-repeat: no-repeat;
+  color: var(--text);
+  font: 14px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
   padding-bottom: env(safe-area-inset-bottom);
 }
-button { font: inherit; color: inherit; }
-.wrap { max-width: 900px; margin: 0 auto; padding: 0 16px; }
+button, input { font: inherit; color: inherit; }
+.mono { font-family: var(--mono); }
+.tabular { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.wrap { max-width: 1152px; width: 100%; margin: 0 auto; padding: 0 16px; }
+@media (min-width: 640px) { .wrap { padding: 0 24px; } }
 
+button:focus-visible, input:focus-visible, summary:focus-visible, [data-scatter-model]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Header */
 header {
-  position: sticky; top: 0; z-index: 5;
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: saturate(1.4) blur(12px); -webkit-backdrop-filter: saturate(1.4) blur(12px);
-  border-bottom: 1px solid var(--line-2);
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
 }
-.bar { display: flex; align-items: center; gap: 12px; height: 60px; }
-.logo { width: 30px; height: 30px; border-radius: 9px; background: var(--accent); display: grid; place-items: center; flex: none; }
-.logo svg { width: 18px; height: 18px; stroke: var(--accent-ink); }
-.title { min-width: 0; flex: 1; }
-.title b { display: block; font-size: 15px; letter-spacing: -.01em; }
-.title span { display: block; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 64px; }
+.brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.logo {
+  width: 36px; height: 36px; border-radius: 11px; flex: none;
+  background: var(--primary); color: var(--primary-ink);
+  display: grid; place-items: center;
+  box-shadow: var(--shadow-btn);
+}
+.logo svg { width: 20px; height: 20px; }
+.brand-txt { min-width: 0; }
+.brand-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.brand-row h1 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: -.02em; line-height: 1; white-space: nowrap; }
+.brand-sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.head-acts { display: flex; align-items: center; gap: 8px; flex: none; }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: currentColor; }
+.hide-sm { display: none; }
+@media (min-width: 640px) { .hide-sm { display: inline-flex; } }
+.show-sm { display: inline-flex; }
+@media (min-width: 640px) { .show-sm { display: none; } }
 
+/* Buttons */
 .btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
-  border-radius: 9px; border: 1px solid var(--line); background: var(--panel);
-  cursor: pointer; font-weight: 550; font-size: 13px; white-space: nowrap; box-shadow: var(--shadow);
-  transition: background .15s, border-color .15s, opacity .15s;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 36px; padding: 0 14px; border-radius: 11px;
+  border: 1px solid var(--line); background: var(--panel); color: var(--text);
+  cursor: pointer; font-size: 12.5px; font-weight: 600; white-space: nowrap;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, opacity 160ms ease;
 }
-.btn:hover { border-color: var(--faint); }
+.btn:hover:not(:disabled) { background: var(--panel-2); border-color: color-mix(in srgb, var(--faint) 65%, var(--line)); }
 .btn:disabled { opacity: .55; cursor: default; }
 .btn svg { width: 15px; height: 15px; flex: none; }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
-.btn.primary:hover { filter: brightness(1.07); }
-.btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); }
-.btn.danger:hover { border-color: var(--bad); background: var(--bad-soft); }
-.btn.ghost { background: transparent; box-shadow: none; border-color: transparent; color: var(--muted); }
-.btn.ghost:hover { background: var(--line-2); color: var(--text); }
-.btn.sm { height: 28px; padding: 0 10px; font-size: 12.5px; }
+.btn.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-ink); box-shadow: var(--shadow-btn); }
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); transform: translateY(-1px); }
+.btn.success { background: var(--ok); border-color: var(--ok); color: var(--ok-ink); box-shadow: var(--shadow-ok); }
+.btn.success:hover:not(:disabled) { filter: brightness(1.06); transform: translateY(-1px); }
+.btn.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 35%, var(--line)); background: var(--bad-soft); }
+.btn.danger:hover:not(:disabled) { border-color: var(--bad); }
+.btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+.btn.ghost:hover:not(:disabled) { background: var(--line-2); color: var(--text); }
+.btn.sm { height: 32px; padding: 0 11px; border-radius: 9px; font-size: 12px; }
+.btn.xs { height: 28px; padding: 0 10px; border-radius: 8px; font-size: 12px; }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+.icon-btn:hover { background: var(--line-2); color: var(--text); }
+.icon-btn svg { width: 16px; height: 16px; }
 
-.section-title { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); font-weight: 650; margin: 22px 0 8px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.section-title small { text-transform: none; letter-spacing: 0; font-weight: 450; color: var(--faint); font-size: 12px; }
-.section-title .act-link { border: 0; background: none; color: var(--accent); font: inherit; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 600; cursor: pointer; padding: 0; }
-.card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; box-shadow: var(--shadow); }
-.card + .card { margin-top: 10px; }
-.mono { font-family: var(--mono); }
-.muted { color: var(--muted); }
-.faint { color: var(--faint); }
+/* Surfaces & Layout */
+main { flex: 1; padding: 24px 0 8px; }
+.stack { display: flex; flex-direction: column; gap: 22px; }
+.stack-sm { display: flex; flex-direction: column; gap: 12px; }
+.stack:empty, .stack-sm:empty { display: none; }
+.surface {
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+  border-radius: var(--r);
+  box-shadow: var(--shadow);
+}
+.surface-subtle {
+  background: color-mix(in srgb, var(--bg) 62%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+  border-radius: 12px;
+}
+.pad { padding: 20px; }
+@media (min-width: 640px) { .pad { padding: 22px 24px; } }
+.sec-label {
+  margin: 0; font-size: 12px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: .07em; color: var(--muted);
+}
 
-.banner { display: flex; gap: 10px; align-items: flex-start; padding: 11px 13px; border-radius: 12px; margin-top: 14px; font-size: 13px; border: 1px solid transparent; }
-.banner svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
-.banner.warn { background: var(--warn-soft); color: var(--warn); }
-.banner.bad { background: var(--bad-soft); color: var(--bad); }
-.banner.info { background: var(--info-soft); color: var(--info); flex-wrap: wrap; }
-.banner b { font-weight: 650; }
-.banner .t { min-width: 0; flex: 1; }
-.banner .t span { display: block; color: var(--text); opacity: .8; word-break: break-word; }
+/* Status pills */
+.pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; line-height: 1.25; white-space: nowrap;
+  border: 1px solid transparent;
+}
+.pill svg { width: 12px; height: 12px; flex: none; }
+.pill.ok { background: color-mix(in srgb, var(--ok) 13%, transparent); color: var(--ok); border-color: color-mix(in srgb, var(--ok) 28%, transparent); }
+.pill.bad { background: color-mix(in srgb, var(--bad) 12%, transparent); color: var(--bad); border-color: color-mix(in srgb, var(--bad) 26%, transparent); }
+.pill.warn { background: color-mix(in srgb, var(--warn) 14%, transparent); color: var(--warn); border-color: color-mix(in srgb, var(--warn) 30%, transparent); }
+.pill.info { background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); border-color: color-mix(in srgb, var(--info) 26%, transparent); }
+.pill.primary { background: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 26%, transparent); }
+.pill.neutral { background: var(--line-2); color: var(--muted); border-color: color-mix(in srgb, var(--line) 80%, transparent); }
+.pill.tag { border-radius: 6px; padding: 2px 7px; font-size: 11.5px; font-weight: 500; }
 
-.running { margin-top: 14px; }
-.running .head { display: flex; align-items: center; gap: 10px; }
-.running .head b { font-size: 14px; }
-.running pre { margin: 10px 0 0; padding: 9px 11px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; font: 11.5px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
-.spin { width: 15px; height: 15px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; flex: none; }
-@keyframes spin { to { transform: rotate(360deg); } }
+/* Banners */
+.banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 14px 16px; border-radius: var(--r);
+  border: 1px solid var(--line); background: var(--panel); box-shadow: var(--shadow);
+}
+.banner.warn { background: color-mix(in srgb, var(--warn) 8%, var(--panel)); border-color: color-mix(in srgb, var(--warn) 38%, var(--line)); }
+.banner.bad { background: color-mix(in srgb, var(--bad) 8%, var(--panel)); border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); }
+.banner.info { background: color-mix(in srgb, var(--primary) 7%, var(--panel)); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); }
+.b-ico { width: 34px; height: 34px; border-radius: 10px; display: grid; place-items: center; flex: none; }
+.b-ico svg { width: 16px; height: 16px; }
+.b-ico.warn { background: var(--warn-soft); color: var(--warn); }
+.b-ico.bad { background: var(--bad-soft); color: var(--bad); }
+.b-ico.info { background: var(--primary-soft); color: var(--primary); }
+.b-body { flex: 1; min-width: 190px; }
+.b-body b { display: block; font-size: 12.5px; font-weight: 650; }
+.b-body span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; word-break: break-word; }
 
-.rec { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); background: linear-gradient(180deg, var(--accent-soft), var(--panel) 70%); }
-.rec-top { display: flex; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
-.rec-top .who { flex: 1; min-width: 200px; }
-.rec-top .who b { font: 650 19px/1.25 var(--mono); letter-spacing: -.01em; word-break: break-all; }
-.rec-top .who span { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; }
-.delta { font-size: 28px; font-weight: 750; color: var(--accent); letter-spacing: -.02em; line-height: 1; text-align: right; }
-.delta small { display: block; font-size: 11.5px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-top: 4px; }
-.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
-.chip { display: inline-flex; gap: 6px; align-items: baseline; padding: 5px 9px; border-radius: 8px; background: var(--panel); border: 1px solid var(--line); font-size: 12.5px; }
-.chip b { font-variant-numeric: tabular-nums; }
-.up { color: var(--ok); } .down { color: var(--bad); } .flat { color: var(--muted); }
-.actions { display: flex; gap: 8px; margin-top: 14px; flex-wrap: wrap; }
-.actions .btn { flex: 1; min-width: 120px; }
-.hint { color: var(--muted); font-size: 12.5px; margin-top: 10px; }
+/* Running card */
+.run-card { padding: 18px 20px; border-color: color-mix(in srgb, var(--primary) 42%, var(--line)); }
+.run-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.run-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.spin {
+  width: 16px; height: 16px; border-radius: 50%; flex: none;
+  border: 2px solid var(--line); border-top-color: var(--primary);
+  animation: mw-spin .85s linear infinite;
+}
+@keyframes mw-spin { to { transform: rotate(360deg); } }
+.run-title { font-size: 13.5px; font-weight: 650; }
+.run-detail { font-size: 12px; color: var(--muted); font-family: var(--mono); word-break: break-all; }
+.log-box {
+  margin: 12px 0 0; padding: 12px 14px; border-radius: 12px;
+  border: 1px solid var(--line); background: var(--bg);
+  font: 12px/1.55 var(--mono); color: var(--muted);
+  white-space: pre-wrap; word-break: break-word; max-height: 200px; overflow: auto;
+}
 
-.inc-head { display: flex; align-items: center; gap: 12px; }
-.score-ring { --v: 0; width: 54px; height: 54px; border-radius: 50%; flex: none; display: grid; place-items: center;
-  background: conic-gradient(var(--accent) calc(var(--v) * 1%), var(--line-2) 0); }
-.score-ring span { width: 42px; height: 42px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
-.inc-head .who { min-width: 0; flex: 1; }
-.inc-head .who b { display: block; font: 650 15.5px/1.3 var(--mono); word-break: break-all; }
-.inc-head .who span { color: var(--muted); font-size: 12.5px; }
-.apps { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 10px; margin-top: 14px; }
-.app { border: 1px solid var(--line-2); background: var(--panel-2); border-radius: 11px; padding: 10px 12px; min-width: 0; }
-.app h4 { margin: 0 0 8px; font-size: 12.5px; display: flex; justify-content: space-between; gap: 8px; }
-.app h4 span { color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
-.app h4 em { font-style: normal; color: var(--faint); font-weight: 500; margin-left: 4px; }
-.task { display: grid; grid-template-columns: 96px 1fr 34px; gap: 8px; align-items: center; font-size: 12px; padding: 3px 0; }
-.task .name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.task .val { text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-.meter { height: 6px; border-radius: 4px; background: var(--line-2); overflow: hidden; display: block; }
-.meter i { display: block; height: 100%; border-radius: 4px; background: var(--accent); }
-.meter.warn i { background: var(--bad); }
-.app .skip { color: var(--faint); font-size: 12px; word-break: break-word; }
-.facts { display: flex; gap: 6px 16px; flex-wrap: wrap; margin-top: 12px; color: var(--muted); font-size: 12.5px; }
-.facts b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Test model drawer */
+.test-card { padding: 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.test-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.test-head h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.test-head p { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+.test-form { display: flex; flex-direction: column; gap: 10px; }
+@media (min-width: 640px) { .test-form { flex-direction: row; } }
+.input {
+  height: 38px; padding: 0 12px; border-radius: 11px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  font-size: 12.5px; min-width: 0;
+}
+.input::placeholder { color: var(--faint); }
+.input.flex { flex: 1; }
+.field-err { margin: 0; font-size: 12px; color: var(--bad); }
 
-.table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; padding: 0 8px 8px; border-bottom: 1px solid var(--line-2); white-space: nowrap; }
-.table td { padding: 9px 8px; border-bottom: 1px solid var(--line-2); vertical-align: top; font-variant-numeric: tabular-nums; }
-.table tr:last-child td { border-bottom: 0; }
-.table tr.cand-row { cursor: pointer; }
-.table tr.cand-row:hover td { background: var(--panel-2); }
-.table tr.cand-exp td { background: var(--panel-2); padding: 10px 12px; }
-.table .m { font-family: var(--mono); font-weight: 600; word-break: break-all; }
-.table .num { text-align: right; white-space: nowrap; }
-.table .why { color: var(--muted); font-size: 12px; margin-top: 3px; }
-.pill { display: inline-block; font: 600 10.5px/1 system-ui, sans-serif; letter-spacing: .03em; text-transform: uppercase; padding: 4px 6px; border-radius: 6px; white-space: nowrap; }
-.pill.recommended, .pill.ok { background: var(--ok-soft); color: var(--ok); }
-.pill.rejected, .pill.failed { background: var(--bad-soft); color: var(--bad); }
-.pill.no_winner, .pill.dry, .pill.cancelled, .pill.neutral { background: var(--line-2); color: var(--muted); }
-.pill.running, .pill.info { background: var(--info-soft); color: var(--info); }
-.pill.skipped, .pill.warn { background: var(--warn-soft); color: var(--warn); }
-.gpu { display: inline-flex; align-items: center; gap: 6px; }
-.gpu .meter { width: 38px; }
-.cands-cards { display: none; }
-.cand { border-top: 1px solid var(--line-2); padding: 11px 0; cursor: pointer; }
-.cand:first-child { border-top: 0; padding-top: 0; }
-.cand:last-child { padding-bottom: 0; }
-.cand .row1 { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
-.cand .m { font: 600 13px/1.35 var(--mono); word-break: break-all; }
-.cand .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin-top: 8px; }
-.cand .grid div { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 8px; padding: 5px 7px; font-size: 11.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cand .grid b { display: block; color: var(--text); font-size: 13px; font-variant-numeric: tabular-nums; }
-.cand .why { color: var(--muted); font-size: 12px; margin-top: 7px; }
-.cand-detail { margin-top: 10px; display: grid; gap: 8px; }
-.cand-detail .apps { margin-top: 0; }
-.cand-detail .facts { margin-top: 0; justify-content: space-between; align-items: center; }
-.test-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
-.test-bar input { flex: 1; min-width: 180px; height: 32px; border-radius: 9px; border: 1px solid var(--line); background: var(--panel); color: var(--text); padding: 0 10px; font: 12.5px var(--mono); }
-.ign-list { display: flex; flex-wrap: wrap; gap: 8px; }
-.ign-chip { display: inline-flex; align-items: center; gap: 8px; padding: 5px 8px 5px 10px; border-radius: 9px; background: var(--panel-2); border: 1px solid var(--line); font: 12.5px var(--mono); }
-.ign-chip button { border: 0; background: none; color: var(--accent); font: inherit; font-family: inherit; font-weight: 600; cursor: pointer; padding: 0 2px; }
+/* Hero Recommendation Spotlight */
+.hero {
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--ok) 11%, var(--panel)) 0%,
+    var(--panel) 58%,
+    color-mix(in srgb, var(--primary) 4%, var(--panel)) 100%
+  );
+  border: 1px solid color-mix(in srgb, var(--ok) 32%, var(--line));
+  border-radius: var(--r);
+  padding: 22px;
+  box-shadow: var(--shadow-hero);
+}
+@media (min-width: 640px) { .hero { padding: 24px 26px; } }
+.hero-grid { display: flex; flex-direction: column; gap: 22px; }
+@media (min-width: 960px) { .hero-grid { flex-direction: row; align-items: center; justify-content: space-between; } }
+.hero-left { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+.hero-badges { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.hero-model { font: 700 24px/1.15 var(--mono); letter-spacing: -.03em; word-break: break-all; }
+@media (min-width: 640px) { .hero-model { font-size: 28px; } }
+.hero-vs { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.hero-vs svg { width: 14px; height: 14px; color: var(--ok); }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 9px; font-size: 12px;
+  background: color-mix(in srgb, var(--bg) 62%, var(--panel));
+  border: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+}
+.chip span { color: var(--muted); }
+.hero-right { display: flex; flex-direction: column; gap: 14px; }
+@media (min-width: 960px) {
+  .hero-right { width: 276px; flex: none; border-left: 1px solid var(--line); padding-left: 24px; }
+}
+.hero-delta-row { display: flex; align-items: baseline; gap: 8px; }
+@media (min-width: 960px) { .hero-delta-row { justify-content: flex-end; } }
+.hero-delta { font-size: 42px; font-weight: 750; color: var(--ok); letter-spacing: -.04em; line-height: 1; }
+.hero-pts { font-size: 12px; color: var(--muted); font-weight: 500; }
+.jump-scale { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 4px; }
+.hero-acts { display: flex; flex-direction: column; gap: 8px; }
+@media (min-width: 640px) and (max-width: 959px) { .hero-acts { flex-direction: row; } .hero-acts .btn { flex: 1; } }
+.hero-hint { margin: 0; font-size: 12px; color: var(--muted); }
 
-.runs { padding: 0; overflow: hidden; }
-.run { border-top: 1px solid var(--line-2); }
-.run:first-child { border-top: 0; }
-.run summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; padding: 11px 14px; }
-.run summary::-webkit-details-marker { display: none; }
-.run summary b { font-size: 13px; font-weight: 600; }
-.run summary .msg { grid-column: 1 / -1; color: var(--muted); font-size: 12.5px; word-break: break-word; }
-.run[open] summary { background: var(--panel-2); }
-.run .body { padding: 4px 14px 14px; font-size: 12.5px; }
-.run .body h5 { margin: 10px 0 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
-.run .body pre { margin: 0; padding: 9px 11px; background: var(--panel-2); border: 1px solid var(--line-2); border-radius: 10px; font: 11.5px/1.5 var(--mono); color: var(--muted); white-space: pre-wrap; word-break: break-word; max-height: 240px; overflow: auto; }
-.kv { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--muted); word-break: break-word; }
+/* KPI Strip */
+.kpi-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+@media (min-width: 960px) { .kpi-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.kpi { padding: 16px 18px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--muted); }
+.kpi-ico { width: 28px; height: 28px; border-radius: 8px; background: var(--line-2); color: var(--muted); display: grid; place-items: center; flex: none; }
+.kpi-ico svg { width: 14px; height: 14px; }
+.kpi-val { font-size: 20px; font-weight: 750; letter-spacing: -.025em; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kpi-val.sm { font-size: 14.5px; }
+.kpi-val.ok { color: var(--ok); font-size: 24px; }
+.kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vram-bar { width: 100%; height: 8px; border-radius: 999px; background: var(--line-2); overflow: hidden; display: flex; gap: 1px; margin-top: 8px; }
+.vram-seg-w { height: 100%; background: var(--ok); }
+.vram-seg-k { height: 100%; background: var(--chart-2); }
+.vram-seg-bad { height: 100%; background: var(--bad); }
+.vram-meta { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+/* 2-col Analytics Grid */
+.analytics { display: grid; grid-template-columns: 1fr; gap: 20px; }
+@media (min-width: 960px) { .analytics { grid-template-columns: 5fr 7fr; } }
+.card-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.card-head-sub { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+
+/* Incumbent Ring + Suites */
+.inc-top { display: flex; align-items: center; gap: 16px; }
+.ring-box { position: relative; width: 72px; height: 72px; flex: none; }
+.ring-box svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.ring-arc { transition: stroke-dashoffset 450ms cubic-bezier(.22, 1, .36, 1); }
+.ring-num { position: absolute; inset: 0; display: grid; place-items: center; font-size: 15px; font-weight: 700; }
+.inc-who { min-width: 0; }
+.inc-who b { display: block; font: 700 17px/1.25 var(--mono); letter-spacing: -.02em; word-break: break-all; }
+.inc-who span { display: block; font-size: 12px; color: var(--muted); margin-top: 3px; }
+.suite-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 560px) { .suite-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.suite-box { padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.suite-box-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.suite-box-head em { font-style: normal; color: var(--muted); font-weight: 400; margin-left: 3px; }
+.task-row { display: grid; grid-template-columns: 82px 1fr 30px; align-items: center; gap: 8px; font-size: 12px; }
+.task-name { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meter { height: 6px; border-radius: 999px; background: var(--line-2); overflow: hidden; display: block; }
+.meter i { display: block; height: 100%; border-radius: 999px; background: var(--chart-2); }
+.meter.ok i { background: var(--ok); }
+.meter.bad i { background: var(--bad); }
+.task-val { text-align: right; font-weight: 600; }
+.skip-note { font-size: 12px; color: var(--muted); word-break: break-word; }
+.facts-foot {
+  display: flex; flex-wrap: wrap; gap: 6px 20px;
+  padding-top: 14px; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--muted);
+}
+.facts-foot strong { color: var(--text); }
+
+/* Segmented Tabs */
+.seg {
+  display: inline-flex; padding: 3px; border-radius: 11px;
+  background: var(--bg); border: 1px solid var(--line); gap: 2px;
+}
+.seg button {
+  border: 1px solid transparent; background: transparent; color: var(--muted);
+  padding: 5px 11px; border-radius: 8px; font-size: 12px; font-weight: 500;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
+}
+.seg button:hover { color: var(--text); }
+.seg button[aria-selected="true"] {
+  background: var(--panel); color: var(--text); border-color: var(--line); font-weight: 600;
+}
+
+/* Visualizer */
+.viz-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 12px; }
+.leg-item { display: inline-flex; align-items: center; gap: 6px; }
+.leg-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.viz-canvas { width: 100%; overflow-x: auto; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.viz-canvas svg { width: 100%; height: auto; display: block; min-width: 300px; }
+.scatter-pt { cursor: pointer; }
+.scatter-pt .dot-core { transition: stroke-width 140ms ease; }
+.scatter-pt:hover .dot-core { stroke-width: 3; }
+.viz-empty { text-align: center; padding: 40px 16px; color: var(--muted); font-size: 13px; }
+.viz-summary {
+  display: flex; flex-wrap: wrap; gap: 8px 22px;
+  padding-top: 14px; border-top: 1px solid var(--line);
+  font-size: 12px; color: var(--muted);
+}
+.viz-summary strong { color: var(--text); margin-left: 4px; }
+
+/* Color utility */
+.up { color: var(--ok); }
+.down { color: var(--bad); }
+.flat { color: var(--muted); }
+
+/* Candidates Matrix */
+.matrix { overflow: hidden; }
+.matrix-head {
+  padding: 18px 20px; border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: column; gap: 12px;
+}
+@media (min-width: 768px) {
+  .matrix-head { flex-direction: row; align-items: center; justify-content: space-between; padding: 18px 24px; }
+}
+.matrix-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.matrix-hint { font-size: 12px; color: var(--muted); }
+.matrix-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.search-wrap { position: relative; min-width: 180px; flex: 1; }
+@media (min-width: 640px) { .search-wrap { flex: initial; } }
+.search-wrap svg {
+  position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
+  width: 14px; height: 14px; color: var(--muted); pointer-events: none;
+}
+.search-wrap .input { width: 100%; height: 34px; padding-left: 32px; font-size: 12px; }
+.link-btn {
+  border: 0; background: none; color: var(--primary); font-size: 12px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 0;
+}
+.link-btn:hover { text-decoration: underline; }
+.link-btn svg { width: 14px; height: 14px; }
+
+.table-wrap { display: none; overflow-x: auto; }
+@media (min-width: 768px) { .table-wrap { display: block; } }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; text-align: left; }
+.tbl thead tr { background: var(--content); border-bottom: 1px solid var(--line); }
+.tbl th {
+  padding: 11px 12px; font-size: 11.5px; font-weight: 650; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--muted); white-space: nowrap;
+}
+.tbl th:first-child { padding-left: 24px; }
+.tbl th:last-child { padding-right: 24px; text-align: right; }
+.tbl th.num, .tbl td.num { text-align: right; white-space: nowrap; }
+.tbl td { padding: 13px 12px; border-bottom: 1px solid var(--line-2); vertical-align: middle; }
+.tbl td:first-child { padding-left: 24px; }
+.tbl td:last-child { padding-right: 24px; text-align: right; }
+.tbl tr.cand-row { cursor: pointer; transition: background-color 140ms ease; }
+.tbl tr.cand-row:hover td { background: var(--panel-2); }
+.tbl tr.cand-row.sel td { background: color-mix(in srgb, var(--primary) 6%, var(--panel)); }
+.tbl tr.cand-exp td { padding: 0; border-bottom: 1px solid var(--line); }
+.tbl tr:last-child td { border-bottom: 0; }
+.m-cell { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.chev { width: 14px; height: 14px; color: var(--muted); flex: none; transition: transform 160ms ease; }
+.chev.open { transform: rotate(180deg); }
+.m-name { font-family: var(--mono); font-weight: 650; word-break: break-all; }
+.m-reason { font-size: 12px; color: var(--muted); margin-top: 3px; padding-left: 22px; }
+.gpu-cell { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+.gpu-cell .meter { width: 44px; }
+.sub-delta { font-size: 11.5px; margin-top: 2px; }
+
+.cand-cards { display: block; }
+@media (min-width: 768px) { .cand-cards { display: none; } }
+.cand-card { padding: 16px; border-top: 1px solid var(--line-2); cursor: pointer; }
+.cand-card:first-child { border-top: 0; }
+.cand-card.sel { background: color-mix(in srgb, var(--primary) 5%, var(--panel)); }
+.cc-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.cc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+.cc-stat {
+  padding: 6px 8px; border-radius: 9px; font-size: 11.5px; color: var(--muted);
+  background: var(--panel-2); border: 1px solid var(--line-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.cc-stat b { display: block; color: var(--text); font-size: 12.5px; margin-top: 1px; }
+.cc-why { font-size: 12px; color: var(--muted); margin-top: 8px; }
+
+.detail-pane { padding: 16px 20px; background: var(--content); display: flex; flex-direction: column; gap: 14px; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.detail-suite { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+.detail-task { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.detail-task-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.detail-foot {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+  padding-top: 12px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted);
+}
+.detail-meta { display: flex; flex-wrap: wrap; gap: 6px 18px; align-items: center; }
+.detail-meta strong { color: var(--text); }
+.detail-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+/* Bottom Grid: Ignored + Recent Runs */
+.bottom-grid { display: grid; grid-template-columns: 1fr; gap: 20px; }
+@media (min-width: 960px) { .bottom-grid { grid-template-columns: 4fr 8fr; align-items: start; } }
+.ign-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.ign-chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 8px 5px 11px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg);
+  font: 12px var(--mono);
+}
+.ign-chip button {
+  border: 0; background: none; color: var(--primary); font-family: var(--sans);
+  font-size: 12px; font-weight: 600; cursor: pointer; padding: 0 2px;
+}
+.ign-chip button:hover { text-decoration: underline; }
+
+.runs-head {
+  padding: 16px 20px; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+@media (min-width: 640px) { .runs-head { padding: 16px 24px; } }
+.run-item { border-top: 1px solid var(--line-2); }
+.run-item:first-child { border-top: 0; }
+.run-item summary {
+  list-style: none; cursor: pointer; padding: 14px 20px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  transition: background-color 140ms ease;
+}
+@media (min-width: 640px) { .run-item summary { padding: 14px 24px; } }
+.run-item summary::-webkit-details-marker { display: none; }
+.run-item summary:hover { background: var(--panel-2); }
+.run-item[open] summary { background: var(--panel-2); }
+.run-sum-l { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1; flex-wrap: wrap; }
+.r-dot { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--faint); }
+.r-dot.ok { background: var(--ok); }
+.r-dot.bad { background: var(--bad); }
+.r-dot.warn { background: var(--warn); }
+.r-dot.info { background: var(--info); }
+.run-when { font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.run-msg { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.run-body { padding: 4px 20px 18px; background: var(--panel-2); display: flex; flex-direction: column; gap: 10px; font-size: 12px; }
+@media (min-width: 640px) { .run-body { padding: 4px 24px 18px; } }
+.run-body h5 { margin: 8px 0 4px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.kv { display: flex; flex-wrap: wrap; gap: 6px 10px; color: var(--muted); align-items: center; }
 .kv b { color: var(--text); font-weight: 600; }
-.empty { color: var(--muted); text-align: center; padding: 22px 12px; font-size: 13px; }
+.disc-item {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 8px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line);
+  font-size: 12px;
+}
+.src-badge {
+  font-family: var(--sans); font-size: 11px; font-weight: 600;
+  padding: 1px 6px; border-radius: 5px;
+  background: var(--line-2); color: var(--muted);
+}
+.src-badge.auto { background: color-mix(in srgb, var(--info) 12%, transparent); color: var(--info); }
+.src-badge.succ { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.empty { text-align: center; padding: 28px 16px; color: var(--muted); font-size: 13px; }
 
-.foot { color: var(--faint); font-size: 12px; text-align: center; padding: 22px 0 32px; line-height: 1.7; }
-.foot b { color: var(--muted); font-weight: 600; }
-.foot button { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; padding: 0 0 0 4px; }
-.sched { background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin: 18px 0 0; box-shadow: var(--shadow); }
-.sched h3 { margin: 0 0 4px; font-size: 14px; }
-.sched > p { margin: 0 0 12px; color: var(--muted); font-size: 12.5px; }
-.opts { display: grid; gap: 6px; }
-.opt { display: grid; grid-template-columns: 18px 1fr; gap: 2px 10px; align-items: start; padding: 9px 11px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+/* Schedule Editor */
+.sched-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+@media (min-width: 640px) { .sched-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 960px) { .sched-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.opt {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--bg);
+  cursor: pointer; transition: border-color 150ms ease, background-color 150ms ease;
+}
 .opt:hover { border-color: var(--faint); }
-.opt.on { border-color: var(--accent); background: var(--accent-soft); }
-.opt input { margin: 2px 0 0; accent-color: var(--accent); }
-.opt b { font-size: 13.5px; font-weight: 600; }
-.opt b em { font-style: normal; font-size: 11px; font-weight: 650; color: var(--ok); margin-left: 6px; text-transform: uppercase; letter-spacing: .03em; }
-.opt span { grid-column: 2; color: var(--muted); font-size: 12px; }
-.opt .custom { grid-column: 2; margin-top: 6px; height: 32px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel-2); color: var(--text); padding: 0 10px; font: 12.5px var(--mono); width: 100%; }
-.sched-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.opt.on { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 9%, var(--panel)); }
+.opt input { margin: 2px 0 0; accent-color: var(--primary); }
+.opt b { display: block; font-size: 13px; }
+.opt b em { font-style: normal; font-size: 11px; font-weight: 650; color: var(--ok); margin-left: 5px; text-transform: uppercase; }
+.opt span { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.sched-foot {
+  display: flex; flex-direction: column; gap: 12px;
+  padding-top: 14px; border-top: 1px solid var(--line);
+}
+@media (min-width: 640px) { .sched-foot { flex-direction: row; align-items: center; justify-content: space-between; } }
+.sched-custom { display: flex; align-items: center; gap: 8px; flex: 1; font-size: 12px; color: var(--muted); }
+.sched-custom .input { max-width: 280px; width: 100%; height: 34px; font-family: var(--mono); }
+.sched-btns { display: flex; justify-content: flex-end; gap: 8px; }
 
+/* Footer */
+footer {
+  margin-top: 28px;
+  border-top: 1px solid color-mix(in srgb, var(--line) 85%, transparent);
+}
+.foot-in {
+  padding: 18px 0 24px;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12px; color: var(--muted); text-align: center;
+}
+@media (min-width: 768px) { .foot-in { flex-direction: row; text-align: left; } }
+.foot-acts { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; justify-content: center; }
+
+/* Toast */
 .toast {
-  position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
-  background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 11px; font-size: 13px; font-weight: 550;
-  opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; max-width: calc(100% - 32px); z-index: 20;
+  position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom));
+  transform: translateX(-50%) translateY(16px); opacity: 0; pointer-events: none;
+  z-index: 40; display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px; border-radius: 12px;
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--line); box-shadow: var(--shadow);
+  font-size: 12.5px; font-weight: 550; max-width: calc(100% - 32px);
+  transition: opacity 180ms ease, transform 180ms ease;
 }
 .toast.on { opacity: 1; transform: translateX(-50%) translateY(0); }
-.toast.bad { background: var(--bad); color: #fff; }
+.toast svg { width: 15px; height: 15px; flex: none; color: var(--ok); }
+.toast.bad svg { color: var(--bad); }
 
-@media (max-width: 640px) {
-  .cands-table { display: none; }
-  .cands-cards { display: block; }
-  .delta { font-size: 24px; }
-  .task { grid-template-columns: 88px 1fr 32px; }
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; }
+  *, *::before, *::after { transition: none !important; }
+  .btn:hover:not(:disabled) { transform: none; }
 }
-@media (prefers-reduced-motion: reduce) { * { transition: none !important; animation-duration: 2s !important; } }
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
-    <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-7 4 3 7-9"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0M3 3l18 18"/></symbol>
     <symbol id="i-warn" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
     <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
     <symbol id="i-plug" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></symbol>
+    <symbol id="i-flask" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.31L4.7 19.3A1.5 1.5 0 0 0 6 21.5h12a1.5 1.5 0 0 0 1.3-2.2L14 9.31V2"/><path d="M8.5 2h7"/><path d="M7 16h10"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-cpu" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-gauge" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 14l4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+    <symbol id="i-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18"/></symbol>
+    <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-sparkles" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.9L19 10l-5.2 2.1L12 17l-1.8-4.9L5 10l5.2-2.1L12 3z"/><path d="M19 17l.8 2.2L22 20l-2.2.8L19 23l-.8-2.2L16 20l2.2-.8L19 17z"/></symbol>
   </defs>
 </svg>
 
 <header>
   <div class="wrap bar">
-    <div class="logo"><svg viewBox="0 0 24 24" fill="none" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-7 4 3 7-9"/></svg></div>
-    <div class="title"><b id="ttl">modelwatch</b><span id="sub"></span></div>
-    <button class="btn primary" id="runBtn" type="button"><svg><use href="#i-play"/></svg><span></span></button>
+    <div class="brand">
+      <div class="logo" aria-hidden="true"><svg><use href="#i-activity"/></svg></div>
+      <div class="brand-txt">
+        <div class="brand-row">
+          <h1>modelwatch</h1>
+          <span id="statusPill" class="pill neutral hide-sm"><span class="status-dot"></span><span>…</span></span>
+        </div>
+        <p id="sub" class="brand-sub tabular"></p>
+      </div>
+    </div>
+    <div class="head-acts">
+      <button class="btn sm" id="langBtn" type="button" aria-label="Toggle language">
+        <svg aria-hidden="true"><use href="#i-globe"/></svg>
+        <span id="langLbl">EN</span>
+      </button>
+      <button class="btn sm hide-sm" id="testToggle" type="button">
+        <svg aria-hidden="true"><use href="#i-flask"/></svg>
+        <span id="testBtnLbl"></span>
+      </button>
+      <button class="btn primary sm" id="runBtn" type="button">
+        <svg id="runIco" aria-hidden="true"><use href="#i-play"/></svg>
+        <span id="runLbl"></span>
+      </button>
+    </div>
   </div>
 </header>
 
-<main class="wrap">
-  <div id="banners"></div>
-  <div id="running"></div>
-  <div id="rec"></div>
-  <div id="inc"></div>
-  <div id="candsHead"></div>
-  <div id="testPanel"></div>
-  <div id="cands"></div>
-  <div id="ignored"></div>
-  <div id="runs"></div>
-  <div id="schedPanel"></div>
-  <div class="foot" id="foot"></div>
+<main>
+  <div class="wrap stack">
+    <div id="banners" class="stack-sm"></div>
+    <div id="running"></div>
+    <div id="testPanel"></div>
+    <div id="rec"></div>
+    <div id="kpis"></div>
+    <div id="analytics"></div>
+    <div id="cands"></div>
+    <div id="bottom"></div>
+    <div id="schedPanel"></div>
+  </div>
 </main>
+
+<footer>
+  <div class="wrap foot-in" id="foot"></div>
+</footer>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script>
 "use strict";
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const icon = (id) => `<svg><use href="#i-${id}"/></svg>`;
+const icon = (id, cls = "") => `<svg class="${cls}" aria-hidden="true"><use href="#i-${id}"/></svg>`;
 
 const I18N = {
   en: {
     run: "Run now", run_sm: "Run", running: "Running…", loading: "Loading…",
     stop: "Stop", stopping: "Stopping…", t_cancel: "Stopping run…",
-    sub: (a, b) => `Last run ${a} · next ${b}`, never: "never", now: "just now",
+    ollama_ok: "Ollama", ollama_off: "Ollama offline", free_gb: (g) => `${num(g)} GB free`,
+    sub: (a, b, th, co) => `Last run ${a} · next ${b} · think: ${th} · ${co} threads`,
+    sub_min: (a, b) => `Last run ${a} · next ${b}`,
+    never: "never", now: "just now",
     min: (n) => `${n} min ago`, h: (n) => `${n} h ago`, d: (n) => `${n} d ago`,
     unreachable: "Server unreachable: ", ollama_down: "Ollama unreachable",
     ollama_down_t: (u) => `${u} does not answer. Runs will wait for it.`,
     diverge: "Your apps do not all use the same model",
     site_warn: "ollama.com discovery warning",
-    rec: "Recommendation", rec_vs: (m, a, b) => `vs ${m}: ${a} → ${b}`, pts: "points overall",
-    adopt: "Adopt", ignore: "Ignore", rollback: (m) => `Back to ${m}`, rollback_t: "Undo the last switch",
-    rollback_help: (m, d, n) => `${m} was adopted ${d}. Going back stays possible for ${n} days.`,
+    rec: "Recommended upgrade", pts: "points overall",
+    adopt: "Adopt", adopt_apps: (n) => `Adopt across ${n} app${n > 1 ? "s" : ""}`,
+    ignore: "Ignore", rollback: (m) => `Revert to ${m}`, rollback_t: (d) => `Rollback available (${d} d)`,
+    rollback_help: (m, d, n) => `${m} was adopted ${d}. Reverting stays possible for ${n} days.`,
     manual: "No adopt target is configured: switch your apps yourself, then update current_model.",
     confirm_adopt: (m, t) => `Switch ${t} to ${m}?\nTheir services will be recreated.`,
     confirm_ignore: (m) => `Never suggest ${m} (this version) again?`,
     confirm_rollback: (m, t) => `Go back to ${m} for ${t}?`,
     t_run: "Run started", t_adopt: (m) => `Switching to ${m}`, t_ignore: (m) => `${m} ignored`, t_rollback: (m) => `Going back to ${m}`,
-    inc: "Current model", inc_none: "Not evaluated yet: it will be at the next run.", inc_unknown: "unknown — set current_model",
-    total: "total", speed: "speed", prompt_speed: "prompt", avg_s: "s/case", vram: "VRAM", gpu: "on GPU", load: "load", weight: (w) => `×${w}`,
-    confirmed: "confirmed",
-    skipped: "not evaluated", cands: "Candidates", cands_of: (d) => `run of ${d}`, no_cands: "No candidate evaluated yet.",
-    test_btn: "Test a model", test_ph: "e.g. qwen3.5:14b or hf.co/org/repo:Q4_K_M", test_go: "Test", t_test: (m) => `Testing ${m}`,
-    ignored: "Ignored models", unignore: "Unignore", t_unignore: (m) => `${m} unignored`,
-    th_model: "Model", th_gpu: "GPU", th_total: "Total", th_verdict: "Verdict",
+    kpi_current: "Current model", kpi_best: "Top gain", kpi_vram: "VRAM allocation", kpi_next: "Next run",
+    kpi_none: "None pending", kpi_weights: "weights", kpi_kv: "KV", kpi_threads: (n) => `${n} threads`,
+    inc: "Current Model", inc_none: "Not evaluated yet: it will be at the next run.", inc_unknown: "unknown — set current_model",
+    total: "total", speed: "gen", prompt_speed: "prompt", vram: "VRAM", gpu: "GPU", load: "load", ctx: "context", size: "size",
+    weight: (w) => `×${w}`, confirmed: "Confirmed 2×", skipped: "not evaluated",
+    viz_heading: "Benchmark Visualizer", viz_suites: "Suite bars", viz_scatter: "Quality vs Speed",
+    viz_sub_bars: (inc, cand) => `Grouped suite scores: ${inc} vs ${cand}`,
+    viz_sub_scatter: "Speed (tok/s) vs weighted score — shaded zone passes both gates",
+    viz_empty: "No scored candidate to plot yet.", win_zone: "Winning zone", speed_axis: "Generation speed (tok/s)",
+    gen_ratio: "Gen speed", prompt_ratio: "Prompt", total_delta: "Total Δ",
+    cands: "Candidates", cands_hint: "Click any row or dot to compare", cands_of: (d) => `run of ${d}`,
+    no_cands: "No candidate evaluated yet.", no_matches: "No candidates match this filter.",
+    all_lbl: (n) => `All (${n})`, rec_lbl: (n) => `Recommended (${n})`, rej_lbl: (n) => `Rejected (${n})`,
+    search_ph: "Search model…",
+    test_btn: "Test model", test_title: "Test a specific model",
+    test_sub: "Evaluates a single Ollama tag or Hugging Face GGUF directly against your current model.",
+    test_ph: "e.g. qwen3.5:14b or hf.co/org/repo-GGUF:Q4_K_M", test_go: "Run test",
+    test_err: "Enter a valid model reference without spaces.", t_test: (m) => `Testing ${m}…`,
+    ignored: "Ignored Models", ignored_sub: "Skipped during discovery until restored.", no_ignored: "No ignored models.",
+    unignore: "Restore", t_unignore: (m) => `${m} restored`,
+    th_model: "Model", th_gpu: "GPU Fit", th_total: "Total", th_verdict: "Verdict",
     v: { recommended: "recommended", rejected: "rejected", current: "current" },
-    runs: "Recent runs", no_runs: "No run yet.",
-    status: { running: "running", recommended: "recommendation", no_winner: "nothing better", skipped: "skipped", failed: "failed", cancelled: "cancelled", dry: "dry run" },
-    trig: { schedule: "scheduled", manual: "manual", cli: "command line", start: "on start" },
-    phase: { starting: "Starting", waiting_gpu: "Waiting for the GPU", counting: "Counting the cases", discovery: "Looking for candidates",
+    runs: "Recent Runs", no_runs: "No run yet.", retention: (d) => `${Math.round(d)} d retention`,
+    status: { running: "running", recommended: "recommended", no_winner: "no winner", skipped: "skipped", failed: "failed", cancelled: "cancelled", dry: "dry run" },
+    trig: { schedule: "scheduled", manual: "manual", cli: "cli", start: "on start" },
+    phase: { starting: "Starting", waiting_gpu: "Waiting for the GPU", counting: "Counting the cases", discovery: "Discovering candidates",
              incumbent: "Scoring the current model", evaluating: "Evaluating", download: "Downloading", vram: "Measuring VRAM",
-             speed: "Measuring speed", suite: "Scoring", adopt: "Switching model", rollback: "Going back" },
+             speed: "Measuring speed", suite: "Scoring", adopt: "Switching model", rollback: "Reverting" },
     cases: "Cases", discovery: "Discovery", seen: "Set aside", log: "Log",
-    foot: (s) => `Automatic runs: <b>${s}</b>`, change: "Change",
-    rules: (c) => `Recommended if +${c.min_improvement} points overall, no task down more than ${c.max_regression}, at least ${Math.round(c.min_speed_ratio * 100)} % of the current speed${c.require_full_gpu ? ", 100 % on GPU" : ""} · VRAM budget ${num(c.vram_budget_gb)} GB · ${c.max_candidates} candidates per run`,
-    today: "today", tomorrow: "tomorrow", gb: "GB",
-    sched_title: "Run frequency", sched_help: "When modelwatch looks for a better model. A run downloads and scores up to a few candidates: monthly is plenty.",
-    custom: "Custom", custom_help: "Comma-separated: 1 04:00 (day of month), sun 04:00 (weekday), 04:00 (every day), every 6h.",
-    cancel: "Cancel", save: "Save", saved: "Frequency saved", recommended: "recommended",
-    p_month: ["Once a month", "The 1st at 04:00 — new models come out at that pace."],
-    p_twice: ["Twice a month", "The 1st and the 15th at 04:00."],
-    p_week: ["Once a week", "Sunday 04:00 — for those who follow every release."],
-    p_night: ["Every night", "04:00 — mostly useful while tuning your suites."],
+    change: "Change schedule", today: "today", tomorrow: "tomorrow", gb: "GB",
+    rules: (c) => {
+      const parts = [
+        `+${c.min_improvement} pts overall`,
+        `max drop −${c.max_regression}`,
+        `≥ ${Math.round(c.min_speed_ratio * 100)}% gen`,
+      ];
+      if (c.min_prompt_speed_ratio > 0) parts.push(`≥ ${Math.round(c.min_prompt_speed_ratio * 100)}% prompt`);
+      if (c.max_avg_seconds > 0) parts.push(`≤ ${num(c.max_avg_seconds)} s/case`);
+      if (c.require_full_gpu) parts.push("100% GPU");
+      let line = `Recommended if ${parts.join(", ")} · VRAM budget ${num(c.vram_budget_gb)} GB · ${c.max_candidates} candidates/run`;
+      if (c.confirm_close) line += " · confirm_close on";
+      return line;
+    },
+    sched_title: "Run frequency", sched_help: "Stored in state.json with no restart required.",
+    custom: "Custom:", custom_help: "Comma-separated: 1 04:00, sun 04:00, 04:00, every 6h",
+    cancel: "Cancel", save: "Save", saved: "Schedule saved", recommended: "recommended",
+    p_month: ["Monthly", "1st at 04:00 — new models come out at that pace."],
+    p_twice: ["Bi-monthly", "1st & 15th at 04:00."],
+    p_week: ["Weekly", "Sundays at 04:00."],
+    p_night: ["Nightly", "Every day at 04:00."],
   },
   fr: {
-    run: "Lancer maintenant", run_sm: "Lancer", running: "En cours…", loading: "Chargement…",
+    run: "Lancer", run_sm: "Lancer", running: "En cours…", loading: "Chargement…",
     stop: "Arrêter", stopping: "Arrêt…", t_cancel: "Arrêt du passage…",
-    sub: (a, b) => `Dernier passage ${a} · prochain ${b}`, never: "jamais", now: "à l'instant",
+    ollama_ok: "Ollama", ollama_off: "Ollama hors ligne", free_gb: (g) => `${num(g)} Go libres`,
+    sub: (a, b, th, co) => `Dernier ${a} · prochain ${b} · think : ${th} · ${co} threads`,
+    sub_min: (a, b) => `Dernier passage ${a} · prochain ${b}`,
+    never: "jamais", now: "à l'instant",
     min: (n) => `il y a ${n} min`, h: (n) => `il y a ${n} h`, d: (n) => `il y a ${n} j`,
     unreachable: "Serveur injoignable : ", ollama_down: "Ollama injoignable",
     ollama_down_t: (u) => `${u} ne répond pas. Les passages l'attendront.`,
     diverge: "Tes applications n'utilisent pas toutes le même modèle",
     site_warn: "Alerte découverte ollama.com",
-    rec: "Recommandation", rec_vs: (m, a, b) => `contre ${m} : ${a} → ${b}`, pts: "pts au total",
-    adopt: "Adopter", ignore: "Ignorer", rollback: (m) => `Revenir à ${m}`, rollback_t: "Annuler la dernière adoption",
+    rec: "Mise à niveau recommandée", pts: "points au total",
+    adopt: "Adopter", adopt_apps: (n) => `Adopter (${n} app${n > 1 ? "s" : ""})`,
+    ignore: "Ignorer", rollback: (m) => `Revenir à ${m}`, rollback_t: (d) => `Retour arrière possible (${d} j)`,
     rollback_help: (m, d, n) => `${m} a été adopté ${d}. Le retour reste possible ${n} jours.`,
     manual: "Aucune cible d'adoption configurée : passe tes applications dessus toi-même, puis mets à jour current_model.",
     confirm_adopt: (m, t) => `Passer ${t} sur ${m} ?\nLes services concernés seront recréés.`,
     confirm_ignore: (m) => `Ne plus jamais proposer ${m} (cette version) ?`,
     confirm_rollback: (m, t) => `Revenir à ${m} pour ${t} ?`,
     t_run: "Passage lancé", t_adopt: (m) => `Adoption de ${m} lancée`, t_ignore: (m) => `${m} ignoré`, t_rollback: (m) => `Retour à ${m} lancé`,
+    kpi_current: "Modèle en place", kpi_best: "Meilleur gain", kpi_vram: "Allocation VRAM", kpi_next: "Prochain passage",
+    kpi_none: "Aucune en attente", kpi_weights: "poids", kpi_kv: "KV", kpi_threads: (n) => `${n} threads`,
     inc: "Modèle en place", inc_none: "Pas encore évalué : il le sera au prochain passage.", inc_unknown: "inconnu — renseigne current_model",
-    total: "total", speed: "vitesse", prompt_speed: "prompt", avg_s: "s/cas", vram: "VRAM", gpu: "sur le GPU", load: "chargement", weight: (w) => `×${w}`,
-    confirmed: "confirmé",
-    skipped: "non évaluée", cands: "Candidats", cands_of: (d) => `passage du ${d}`, no_cands: "Aucun candidat évalué pour l'instant.",
-    test_btn: "Tester un modèle", test_ph: "ex. qwen3.5:14b ou hf.co/org/repo:Q4_K_M", test_go: "Tester", t_test: (m) => `Test de ${m} lancé`,
-    ignored: "Modèles ignorés", unignore: "Rétablir", t_unignore: (m) => `${m} rétabli`,
+    total: "total", speed: "gén.", prompt_speed: "prompt", vram: "VRAM", gpu: "GPU", load: "charg.", ctx: "contexte", size: "taille",
+    weight: (w) => `×${w}`, confirmed: "Confirmé 2×", skipped: "non évaluée",
+    viz_heading: "Visualisation", viz_suites: "Par suite", viz_scatter: "Qualité vs Vitesse",
+    viz_sub_bars: (inc, cand) => `Scores groupés : ${inc} vs ${cand}`,
+    viz_sub_scatter: "Vitesse (tok/s) vs score — zone grisée = valide les 2 seuils",
+    viz_empty: "Aucun candidat évalué à tracer pour l'instant.", win_zone: "Zone gagnante", speed_axis: "Vitesse de génération (tok/s)",
+    gen_ratio: "Génération", prompt_ratio: "Prompt", total_delta: "Total Δ",
+    cands: "Candidats", cands_hint: "Clique une ligne ou un point pour comparer", cands_of: (d) => `passage du ${d}`,
+    no_cands: "Aucun candidat évalué pour l'instant.", no_matches: "Aucun candidat ne correspond au filtre.",
+    all_lbl: (n) => `Tous (${n})`, rec_lbl: (n) => `Recommandés (${n})`, rej_lbl: (n) => `Rejetés (${n})`,
+    search_ph: "Rechercher…",
+    test_btn: "Tester", test_title: "Tester un modèle précis",
+    test_sub: "Évalue un tag Ollama ou un GGUF Hugging Face directement face au modèle en place.",
+    test_ph: "ex. qwen3.5:14b ou hf.co/org/repo-GGUF:Q4_K_M", test_go: "Lancer le test",
+    test_err: "Saisis une référence valide sans espace.", t_test: (m) => `Test de ${m} lancé…`,
+    ignored: "Modèles ignorés", ignored_sub: "Écartés de la découverte jusqu'à rétablissement.", no_ignored: "Aucun modèle ignoré.",
+    unignore: "Rétablir", t_unignore: (m) => `${m} rétabli`,
     th_model: "Modèle", th_gpu: "GPU", th_total: "Total", th_verdict: "Verdict",
     v: { recommended: "recommandé", rejected: "rejeté", current: "en place" },
-    runs: "Derniers passages", no_runs: "Aucun passage pour l'instant.",
-    status: { running: "en cours", recommended: "recommandation", no_winner: "rien de mieux", skipped: "sauté", failed: "échec", cancelled: "annulé", dry: "à blanc" },
-    trig: { schedule: "programmé", manual: "manuel", cli: "ligne de commande", start: "au démarrage" },
+    runs: "Derniers passages", no_runs: "Aucun passage pour l'instant.", retention: (d) => `rétention ${Math.round(d)} j`,
+    status: { running: "en cours", recommended: "recommandé", no_winner: "rien de mieux", skipped: "sauté", failed: "échec", cancelled: "annulé", dry: "à blanc" },
+    trig: { schedule: "programmé", manual: "manuel", cli: "cli", start: "au démarrage" },
     phase: { starting: "Démarrage", waiting_gpu: "Attente du GPU", counting: "Comptage des cas", discovery: "Recherche des candidats",
              incumbent: "Évaluation du modèle en place", evaluating: "Évaluation", download: "Téléchargement", vram: "Mesure de la VRAM",
              speed: "Mesure de la vitesse", suite: "Évaluation", adopt: "Changement de modèle", rollback: "Retour arrière" },
     cases: "Cas évalués", discovery: "Découverte", seen: "Écartés", log: "Journal",
-    foot: (s) => `Passages automatiques : <b>${s}</b>`, change: "Modifier",
-    rules: (c) => `Recommandé si +${c.min_improvement} pts au total, aucune tâche à plus de −${c.max_regression} pts, au moins ${Math.round(c.min_speed_ratio * 100)} % de la vitesse actuelle${c.require_full_gpu ? ", 100 % sur le GPU" : ""} · budget VRAM ${num(c.vram_budget_gb)} Go · ${c.max_candidates} candidats par passage`,
-    today: "aujourd'hui", tomorrow: "demain", gb: "Go",
-    sched_title: "Fréquence des passages", sched_help: "Quand modelwatch cherche un meilleur modèle. Un passage télécharge et note quelques candidats : une fois par mois suffit.",
-    custom: "Personnalisée", custom_help: "Séparées par des virgules : 1 04:00 (jour du mois), dim 04:00 (jour de semaine), 04:00 (chaque jour), every 6h.",
+    change: "Modifier", today: "aujourd'hui", tomorrow: "demain", gb: "Go",
+    rules: (c) => {
+      const parts = [
+        `+${c.min_improvement} pts au total`,
+        `baisse max −${c.max_regression}`,
+        `≥ ${Math.round(c.min_speed_ratio * 100)} % gén.`,
+      ];
+      if (c.min_prompt_speed_ratio > 0) parts.push(`≥ ${Math.round(c.min_prompt_speed_ratio * 100)} % prompt`);
+      if (c.max_avg_seconds > 0) parts.push(`≤ ${num(c.max_avg_seconds)} s/cas`);
+      if (c.require_full_gpu) parts.push("100 % GPU");
+      let line = `Recommandé si ${parts.join(", ")} · budget VRAM ${num(c.vram_budget_gb)} Go · ${c.max_candidates} candidats/passage`;
+      if (c.confirm_close) line += " · confirm_close actif";
+      return line;
+    },
+    sched_title: "Fréquence des passages", sched_help: "Enregistrée dans state.json sans redémarrage.",
+    custom: "Perso :", custom_help: "Séparées par des virgules : 1 04:00, dim 04:00, 04:00, every 6h",
     cancel: "Annuler", save: "Enregistrer", saved: "Fréquence enregistrée", recommended: "recommandé",
-    p_month: ["Une fois par mois", "Le 1er à 04:00 — les nouveaux modèles sortent à ce rythme."],
-    p_twice: ["Deux fois par mois", "Le 1er et le 15 à 04:00."],
-    p_week: ["Une fois par semaine", "Dimanche 04:00 — pour suivre chaque sortie."],
-    p_night: ["Chaque nuit", "04:00 — utile surtout pendant la mise au point des suites."],
+    p_month: ["Mensuel", "Le 1er à 04:00 — les nouveaux modèles sortent à ce rythme."],
+    p_twice: ["Bi-mensuel", "Le 1er et le 15 à 04:00."],
+    p_week: ["Hebdo", "Dimanche à 04:00."],
+    p_night: ["Quotidien", "Chaque jour à 04:00."],
   },
 };
-const LANG = I18N[document.documentElement.dataset.lang] ? document.documentElement.dataset.lang : "en";
-const T = I18N[LANG];
-const LOCALE = LANG === "fr" ? "fr-FR" : "en-GB";
-const COLON = LANG === "fr" ? " : " : ": ";
+
+function initialLang() {
+  try {
+    const saved = localStorage.getItem("mw_lang");
+    if (saved && I18N[saved]) return saved;
+  } catch (e) {}
+  return I18N[document.documentElement.dataset.lang] ? document.documentElement.dataset.lang : "en";
+}
+
+let LANG = initialLang();
+let T = I18N[LANG];
+let LOCALE = LANG === "fr" ? "fr-FR" : "en-GB";
+let COLON = LANG === "fr" ? " : " : ": ";
 document.documentElement.lang = LANG;
+
+function setLang(code) {
+  if (!I18N[code]) return;
+  LANG = code; T = I18N[LANG];
+  LOCALE = LANG === "fr" ? "fr-FR" : "en-GB";
+  COLON = LANG === "fr" ? " : " : ": ";
+  document.documentElement.lang = LANG;
+  try { localStorage.setItem("mw_lang", LANG); } catch (e) {}
+  render();
+}
+
 const PRESETS = [["1 04:00", "p_month", true], ["1 04:00, 15 04:00", "p_twice"], ["sun 04:00", "p_week"], ["04:00", "p_night"]];
 const sameSpec = (a, b) => String(a).replace(/\s+/g, "").toLowerCase() === String(b).replace(/\s+/g, "").toLowerCase();
 const presetOf = (spec) => PRESETS.find(([v]) => sameSpec(v, spec));
 
 let data = null, timer = null, busyLocal = false;
-let schedOpen = false, schedChoice = null, schedCustom = "";
+let vizMode = "suites", filterMode = "all", searchQuery = "", selectedModel = null;
 const expandedCands = new Set();
-let testOpen = false, testDraft = "";
+let testOpen = false, testDraft = "", testErr = "";
+let schedOpen = false, schedChoice = null, schedCustom = "";
 
 const num = (x, d = 1) => x == null ? "—" : Number(x).toLocaleString(LOCALE, { minimumFractionDigits: d, maximumFractionDigits: d });
 const sgn = (x) => x == null ? "—" : (x >= 0 ? "+" : "−") + num(Math.abs(x));
 const cls = (x) => x == null ? "flat" : x > 0.05 ? "up" : x < -0.05 ? "down" : "flat";
+const fullName = (m) => { const s = String(m || ""); return !s ? "" : s.split("/").pop().includes(":") ? s : `${s}:latest`; };
+const short = (s, n = 10) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+const busy = () => busyLocal || !!data?.running;
+
 function ago(t) {
   if (!t) return T.never;
   const s = Math.max(0, Date.now() / 1000 - t);
@@ -380,9 +873,9 @@ function when(t) {
   if (d.toDateString() === tm.toDateString()) return `${T.tomorrow} ${hm}`;
   return d.toLocaleDateString(LOCALE, { day: "numeric", month: "short" }) + " " + hm;
 }
-const day = (t) => t ? new Date(t * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "long" }) : "—";
+const day = (t) => t ? new Date(t * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "short" }) : "—";
+const dayLong = (t) => t ? new Date(t * 1000).toLocaleDateString(LOCALE, { day: "numeric", month: "long" }) : "—";
 
-// --- suites and tasks come from the configuration and the results ---------
 function suiteNames() {
   const names = (data.config.suites || []).map((s) => s.name);
   const add = (r) => Object.keys(r?.suites || {}).forEach((n) => { if (!names.includes(n)) names.push(n); });
@@ -393,42 +886,16 @@ function suiteNames() {
 const suiteCfg = (n) => (data.config.suites || []).find((s) => s.name === n) || { name: n, label: n, weight: 1, task_labels: {} };
 const suiteLabel = (n) => suiteCfg(n).label || n;
 const taskLabel = (n, t) => (suiteCfg(n).task_labels || {})[t] || String(t).replace(/_/g, " ");
-const short = (s, n = 9) => s.length > n ? s.slice(0, n - 1) + "…" : s;
 const targets = () => {
-  const t = data.config.adopt.targets;
+  const t = data.config.adopt.targets || [];
   return t.length > 1 ? t.slice(0, -1).join(", ") + (LANG === "fr" ? " et " : " and ") + t[t.length - 1] : t.join("");
 };
-
-async function api(path, method = "GET", body) {
-  const headers = { "X-Modelwatch": "1" };
-  if (body) headers["Content-Type"] = "application/json";
-  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
-  let out = null;
-  try { out = await r.json(); } catch (e) {}
-  if (!r.ok) throw new Error(out?.error || `HTTP ${r.status}`);
-  return out;
+function candPromptTps(c) {
+  if (!c) return null;
+  if (c.speed?.prompt_tokens_per_s != null) return c.speed.prompt_tokens_per_s;
+  const vals = Object.values(c.suites || {}).map((s) => s?.prompt_tokens_per_s).filter((x) => x != null);
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
 }
-function toast(msg, bad = false) {
-  const t = $("#toast");
-  t.textContent = msg;
-  t.className = "toast on" + (bad ? " bad" : "");
-  clearTimeout(toast.t);
-  toast.t = setTimeout(() => (t.className = "toast" + (bad ? " bad" : "")), 3200);
-}
-async function load() {
-  try { data = await api("/api/state"); render(); }
-  catch (e) { $("#sub").textContent = T.unreachable + e.message; }
-  clearTimeout(timer);
-  timer = setTimeout(load, data?.running ? 3000 : 30000);
-}
-async function act(path, msg, confirmMsg) {
-  if (confirmMsg && !confirm(confirmMsg)) return;
-  busyLocal = true; render();
-  try { await api(path, "POST"); toast(msg); } catch (e) { toast(e.message, true); }
-  busyLocal = false; load();
-}
-
-// --- rendering ------------------------------------------------------------
 function suiteScores(result) {
   const out = {};
   for (const n of suiteNames()) {
@@ -441,25 +908,6 @@ function suiteScores(result) {
   }
   return out;
 }
-const meter = (v, warn = false) => `<span class="meter${warn ? " warn" : ""}"><i style="width:${Math.max(0, Math.min(100, v || 0))}%"></i></span>`;
-
-function renderBanners() {
-  const b = [];
-  if (!data.ollama_up) b.push(`<div class="banner bad">${icon("plug")}<div class="t"><b>${esc(T.ollama_down)}</b><span>${esc(T.ollama_down_t(data.ollama_url))}</span></div></div>`);
-  if (data.divergence?.length) b.push(`<div class="banner warn">${icon("warn")}<div class="t"><b>${esc(T.diverge)}</b><span class="mono">${data.divergence.map(esc).join(" · ")}</span></div></div>`);
-  if (data.site_warning) b.push(`<div class="banner warn">${icon("warn")}<div class="t"><b>${esc(T.site_warn)}</b><span>${esc(data.site_warning)}</span></div></div>`);
-  $("#banners").innerHTML = b.join("");
-}
-
-function renderRunning() {
-  const r = data.running;
-  const cancelBtn = r && r.phase !== "adopt" && r.phase !== "rollback"
-    ? `<button type="button" class="btn sm" style="margin-left:auto" data-cancel="1" ${r.cancelling || busyLocal ? "disabled" : ""}>${icon("stop")}${esc(r.cancelling ? T.stopping : T.stop)}</button>`
-    : "";
-  $("#running").innerHTML = r ? `<div class="card running"><div class="head"><span class="spin"></span><div><b>${esc(T.phase[r.phase] || r.phase || T.running)}</b>${r.detail ? `<div class="muted mono" style="font-size:12px;word-break:break-all">${esc(r.detail)}</div>` : ""}</div>${cancelBtn}</div>
-    ${r.log?.length ? `<pre>${esc(r.log.join("\n"))}</pre>` : ""}</div>` : "";
-}
-
 function findCandidate(model, runId) {
   const runs = data.runs || [];
   const preferred = runId ? runs.find((r) => r.id === runId) : null;
@@ -468,182 +916,721 @@ function findCandidate(model, runId) {
   }
   return null;
 }
+const latestCandRun = () => (data.runs || []).find((r) => r.candidates?.length) || null;
+const meter = (v, kind = "") => `<span class="meter${kind ? " " + kind : ""}"><i style="width:${Math.max(0, Math.min(100, v || 0))}%"></i></span>`;
 
-function renderRec() {
-  const rec = data.recommendation;
-  const adopt = data.config.adopt.enabled;
-  let html = "";
-  if (rec) {
-    const c = findCandidate(rec.model, rec.run);
-    const cmp = c?.compare;
-    const chips = cmp ? suiteNames().filter((n) => cmp.suites?.[n]).map((n) => `<span class="chip">${esc(suiteLabel(n))} <b class="${cls(cmp.suites[n].delta)}">${sgn(cmp.suites[n].delta)}</b></span>`).join("") : "";
-    const facts = c ? `<span class="chip">${esc(T.speed)} <b>${num(c.speed?.tokens_per_s, 0)} tok/s</b></span><span class="chip">${esc(T.vram)} <b>${num(c.fit?.vram_gb)} ${T.gb}</b></span><span class="chip"><b>${num(c.fit?.gpu_pct, 0)} %</b> ${esc(T.gpu)}</span>` : "";
-    html += `<div class="section-title">${esc(T.rec)}<small>${esc(when(rec.at))}</small></div>
-    <div class="card rec"><div class="rec-top"><div class="who"><b>${esc(rec.model)}</b><span>${esc(T.rec_vs(rec.incumbent, num(rec.incumbent_total), num(rec.total)))}</span></div>
-      <div class="delta">${sgn(rec.delta)}<small>${esc(T.pts)}</small></div></div>
-      <div class="chips">${chips}${facts}</div>
-      <div class="actions">${adopt ? `<button class="btn primary" data-adopt="${esc(rec.model)}" ${busy() ? "disabled" : ""}>${icon("check")}${esc(T.adopt)}</button>` : ""}
-        <button class="btn" data-ignore="${esc(rec.model)}">${icon("mute")}${esc(T.ignore)}</button></div>
-      ${adopt ? "" : `<div class="hint">${esc(T.manual)}</div>`}</div>`;
+async function api(path, method = "GET", body) {
+  const headers = { "X-Modelwatch": "1" };
+  if (body) headers["Content-Type"] = "application/json";
+  const r = await fetch(path, { method, headers, body: body ? JSON.stringify(body) : undefined });
+  let out = null;
+  try { out = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(out?.error || `HTTP ${r.status}`);
+  return out;
+}
+function toast(msg, bad = false) {
+  const t = $("#toast");
+  t.innerHTML = `${icon(bad ? "warn" : "check")}<span>${esc(msg)}</span>`;
+  t.className = "toast on" + (bad ? " bad" : "");
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => (t.className = "toast" + (bad ? " bad" : "")), 3200);
+}
+async function load() {
+  try { data = await api("/api/state"); render(); }
+  catch (e) { $("#sub").textContent = T.unreachable + e.message; }
+  clearTimeout(timer);
+  timer = setTimeout(load, data?.running ? 3000 : 30000);
+}
+async function act(path, msg, confirmMsg) {
+  if (confirmMsg && !confirm(confirmMsg)) return;
+  busyLocal = true; renderHeader();
+  try { await api(path, "POST"); toast(msg); } catch (e) { toast(e.message, true); }
+  busyLocal = false; load();
+}
+
+function renderHeader() {
+  $("#langLbl").textContent = LANG.toUpperCase();
+  $("#testBtnLbl").textContent = T.test_btn;
+  if (!data) {
+    $("#sub").textContent = T.loading;
+    $("#runLbl").textContent = T.run;
+    return;
+  }
+  const c = data.config;
+  const subTxt = data.running
+    ? T.running
+    : (c.think != null && c.concurrency != null
+      ? T.sub(ago(data.last_run), when(data.next_run), String(c.think), c.concurrency)
+      : T.sub_min(ago(data.last_run), when(data.next_run)));
+  $("#sub").textContent = subTxt;
+
+  const pill = $("#statusPill");
+  if (data.ollama_up) {
+    const free = data.vram_ceiling_gb != null ? ` · ${T.free_gb(data.vram_ceiling_gb)}` : "";
+    pill.className = "pill ok hide-sm";
+    pill.innerHTML = `<span class="status-dot"></span><span>${esc(T.ollama_ok + free)}</span>`;
+  } else {
+    pill.className = "pill bad hide-sm";
+    pill.innerHTML = `<span class="status-dot"></span><span>${esc(T.ollama_off)}</span>`;
+  }
+
+  const rb = $("#runBtn");
+  const ri = $("#runIco");
+  const r = data.running;
+  const canStop = r && r.phase !== "adopt" && r.phase !== "rollback";
+  if (canStop) {
+    rb.className = "btn danger sm";
+    rb.disabled = r.cancelling || busyLocal;
+    rb.dataset.mode = "stop";
+    ri.innerHTML = '<use href="#i-stop"/>';
+    $("#runLbl").textContent = r.cancelling ? T.stopping : T.stop;
+  } else {
+    rb.className = "btn primary sm";
+    rb.disabled = busy() || !data.ollama_up;
+    rb.dataset.mode = "run";
+    ri.innerHTML = '<use href="#i-play"/>';
+    $("#runLbl").textContent = r ? T.running : (innerWidth < 480 ? T.run_sm : T.run);
+  }
+}
+
+function renderBanners() {
+  const b = [];
+  if (!data.ollama_up) {
+    b.push(`<div class="banner bad"><span class="b-ico bad">${icon("plug")}</span><div class="b-body"><b>${esc(T.ollama_down)}</b><span>${esc(T.ollama_down_t(data.ollama_url))}</span></div></div>`);
+  }
+  if (data.divergence?.length) {
+    b.push(`<div class="banner warn"><span class="b-ico warn">${icon("warn")}</span><div class="b-body"><b>${esc(T.diverge)}</b><span class="mono">${data.divergence.map(esc).join(" · ")}</span></div></div>`);
+  }
+  if (data.site_warning) {
+    b.push(`<div class="banner warn"><span class="b-ico warn">${icon("warn")}</span><div class="b-body"><b>${esc(T.site_warn)}</b><span>${esc(data.site_warning)}</span></div></div>`);
   }
   if (data.rollback_to) {
     const last = data.adoptions?.[0];
-    html += `<div class="banner info">${icon("undo")}<div class="t"><b>${esc(T.rollback_t)}</b><span>${esc(T.rollback_help(last?.to || "", ago(last?.at), data.config.rollback_days))}</span></div>
-      <button class="btn sm" data-rollback="${esc(data.rollback_to)}" ${busy() ? "disabled" : ""}>${esc(T.rollback(data.rollback_to))}</button></div>`;
+    b.push(`<div class="banner info"><span class="b-ico info">${icon("undo")}</span>
+      <div class="b-body"><b>${esc(T.rollback_t(data.config.rollback_days))}</b><span>${esc(T.rollback_help(last?.to || "", ago(last?.at), data.config.rollback_days))}</span></div>
+      <button type="button" class="btn sm" data-rollback="${esc(data.rollback_to)}" ${busy() ? "disabled" : ""}>${esc(T.rollback(data.rollback_to))}</button></div>`);
   }
-  $("#rec").innerHTML = html;
+  $("#banners").innerHTML = b.join("");
 }
 
-function renderIncumbent() {
-  const inc = data.incumbent;
-  const res = inc.result;
-  const sc = suiteScores(res);
-  const total = res?.total;
-  const blocks = suiteNames().filter((n) => sc[n]).map((n) => {
-    const s = sc[n];
-    const w = suiteCfg(n).weight;
-    const head = `${esc(suiteLabel(n))}${w !== 1 ? `<em>${esc(T.weight(w))}</em>` : ""}`;
-    if (s.skipped) return `<div class="app"><h4><b>${head}</b><span>—</span></h4><div class="skip">${esc(T.skipped)}${COLON}${esc(s.skipped)}</div></div>`;
-    const rows = Object.entries(s.tasks).map(([t, v]) => `<div class="task" title="${esc((v.notes || []).join("\n"))}"><span class="name">${esc(taskLabel(n, t))}</span>${meter(v.score)}<span class="val">${num(v.score, 0)}</span></div>`).join("");
-    return `<div class="app"><h4><b>${head}</b><span>${num(s.mean, 1)}</span></h4>${rows}</div>`;
-  }).join("");
-  $("#inc").innerHTML = `<div class="section-title">${esc(T.inc)}${res?.evaluated_at ? `<small>${esc(day(res.evaluated_at))}</small>` : ""}</div>
-    <div class="card"><div class="inc-head"><div class="score-ring" style="--v:${total || 0}"><span>${total == null ? "—" : num(total, 0)}</span></div>
-      <div class="who"><b>${esc(inc.model || T.inc_unknown)}</b><span>${total == null ? esc(T.inc_none) : `${esc(T.total)} ${num(total)} / 100`}</span></div></div>
-      ${res ? `<div class="apps">${blocks}</div>
-      <div class="facts"><span>${esc(T.speed)} <b>${num(res.speed?.tokens_per_s, 0)} tok/s</b></span><span>${esc(T.vram)} <b>${num(res.fit?.vram_gb)} ${T.gb}</b></span><span><b>${num(res.fit?.gpu_pct, 0)} %</b> ${esc(T.gpu)}</span><span>${esc(T.load)} <b>${num(res.fit?.load_s)} s</b></span></div>` : ""}</div>`;
+function renderRunning() {
+  const r = data.running;
+  if (!r) { $("#running").innerHTML = ""; return; }
+  const stopBtn = r.phase !== "adopt" && r.phase !== "rollback"
+    ? `<button type="button" class="btn danger sm" data-cancel="1" ${r.cancelling || busyLocal ? "disabled" : ""}>${icon("stop")}${esc(r.cancelling ? T.stopping : T.stop)}</button>`
+    : "";
+  $("#running").innerHTML = `<section class="surface run-card" role="status" aria-live="polite">
+    <div class="run-head">
+      <div class="run-left">
+        <span class="spin" aria-hidden="true"></span>
+        <div style="min-width:0">
+          <div class="run-title">${esc(T.phase[r.phase] || r.phase || T.running)}</div>
+          ${r.detail ? `<div class="run-detail">${esc(r.detail)}</div>` : ""}
+        </div>
+      </div>
+      ${stopBtn}
+    </div>
+    ${r.log?.length ? `<pre class="log-box">${esc(r.log.join("\n"))}</pre>` : ""}
+  </section>`;
 }
-
-function verdictPill(c) {
-  const k = { recommended: "recommended", rejected: "rejected" }[c.verdict] || "neutral";
-  return `<span class="pill ${k}">${esc(T.v[c.verdict] || c.verdict || "—")}</span>`;
-}
-function suiteCell(c, n) {
-  const d = c.compare?.suites?.[n];
-  if (d) return `${num(d.score, 0)} <span class="${cls(d.delta)}" style="font-size:11px">${sgn(d.delta)}</span>`;
-  const s = c.suites?.[n];
-  return `<span class="faint" title="${esc(s?.skipped || s?.error || "")}">—</span>`;
-}
-function gpuCell(c) {
-  if (!c.fit) return `<span class="faint">—</span>`;
-  return `<span class="gpu">${meter(c.fit.gpu_pct, c.fit.gpu_pct < 100)}${num(c.fit.vram_gb)} ${T.gb}</span>`;
-}
-
-const fullName = (m) => { const s = String(m || ""); return !s ? "" : s.split("/").pop().includes(":") ? s : `${s}:latest`; };
 
 function renderTestPanel() {
   const el = $("#testPanel");
   if (!testOpen) { el.innerHTML = ""; return; }
-  el.innerHTML = `<form class="card test-bar" id="testForm"><input id="testInput" placeholder="${esc(T.test_ph)}" value="${esc(testDraft)}" autocomplete="off"><button type="submit" class="btn sm primary" id="testSubmit" ${busy() || !data?.ollama_up ? "disabled" : ""}>${esc(T.test_go)}</button></form>`;
+  el.innerHTML = `<section class="surface test-card" aria-label="${esc(T.test_title)}">
+    <div class="test-head">
+      <div><h2>${esc(T.test_title)}</h2><p>${esc(T.test_sub)}</p></div>
+      <button type="button" class="icon-btn" id="testClose" aria-label="Close">${icon("x")}</button>
+    </div>
+    <form class="test-form" id="testForm" novalidate>
+      <label for="testInput" class="sr-only">${esc(T.th_model)}</label>
+      <input id="testInput" class="input mono flex" type="text" value="${esc(testDraft)}" placeholder="${esc(T.test_ph)}" autocomplete="off">
+      <button type="submit" class="btn primary" id="testSubmit" ${busy() || !data?.ollama_up ? "disabled" : ""}>${icon("play")}${esc(T.test_go)}</button>
+    </form>
+    ${testErr ? `<p class="field-err" role="alert">${esc(testErr)}</p>` : ""}
+  </section>`;
 }
 
-function candPromptTps(c) {
-  if (c.speed?.prompt_tokens_per_s != null) return c.speed.prompt_tokens_per_s;
-  const vals = Object.values(c.suites || {}).map((s) => s?.prompt_tokens_per_s).filter((x) => x != null);
-  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+function renderRec() {
+  const rec = data.recommendation;
+  if (!rec) { $("#rec").innerHTML = ""; return; }
+  const adopt = data.config.adopt.enabled;
+  const nTargets = (data.config.adopt.targets || []).length;
+  const c = findCandidate(rec.model, rec.run);
+  const cmp = c?.compare;
+  const jumpStart = Math.max(0, Math.min(100, rec.incumbent_total ?? 0));
+  const jumpEnd = Math.max(jumpStart, Math.min(100, rec.total ?? 0));
+  const suiteChips = cmp ? suiteNames().filter((n) => cmp.suites?.[n]).map((n) =>
+    `<span class="chip tabular"><span>${esc(suiteLabel(n))}</span><strong class="${cls(cmp.suites[n].delta)}">${sgn(cmp.suites[n].delta)}</strong></span>`
+  ).join("") : "";
+  const ptps = candPromptTps(c);
+  const factChips = c ? [
+    c.speed?.tokens_per_s != null ? `<span class="chip tabular"><span>${esc(T.speed)}</span><strong>${num(c.speed.tokens_per_s, 0)} tok/s</strong></span>` : "",
+    ptps != null ? `<span class="chip tabular"><span>${esc(T.prompt_speed)}</span><strong>${num(ptps, 0)} tok/s</strong></span>` : "",
+    c.fit?.vram_gb != null ? `<span class="chip tabular"><span>${esc(T.vram)}</span><strong>${num(c.fit.vram_gb)} ${T.gb}</strong></span>` : "",
+  ].filter(Boolean).join("") : "";
+
+  $("#rec").innerHTML = `<section class="hero" aria-label="${esc(T.rec)}">
+    <div class="hero-grid">
+      <div class="hero-left">
+        <div class="hero-badges">
+          <span class="pill ok">${icon("sparkles")}${esc(T.rec)}</span>
+          ${c?.confirmed ? `<span class="pill neutral">${esc(T.confirmed)}</span>` : ""}
+        </div>
+        <div>
+          <div class="hero-model">${esc(rec.model)}</div>
+          <div class="hero-vs tabular">
+            <span class="mono">${esc(rec.incumbent)}</span>
+            <strong>${num(rec.incumbent_total)}</strong>
+            ${icon("arrow-right")}
+            <strong class="up">${num(rec.total)}</strong>
+            <span>/ 100</span>
+          </div>
+        </div>
+        <div class="chips">${suiteChips}${factChips}</div>
+        ${adopt ? "" : `<p class="hero-hint">${esc(T.manual)}</p>`}
+      </div>
+      <div class="hero-right">
+        <div>
+          <div class="hero-delta-row">
+            <span class="hero-delta tabular">${sgn(rec.delta)}</span>
+            <span class="hero-pts">${esc(T.pts)}</span>
+          </div>
+          <svg viewBox="0 0 220 18" style="width:100%;height:18px;margin-top:8px" role="img" aria-label="${esc(num(jumpStart))} to ${esc(num(jumpEnd))}">
+            <rect x="0" y="6" width="220" height="6" rx="3" fill="var(--line-2)"/>
+            <rect x="0" y="6" width="${((jumpStart / 100) * 220).toFixed(1)}" height="6" rx="3" fill="var(--chart-2)"/>
+            <rect x="${((jumpStart / 100) * 220).toFixed(1)}" y="6" width="${(((jumpEnd - jumpStart) / 100) * 220).toFixed(1)}" height="6" rx="3" fill="var(--ok)"/>
+            <circle cx="${((jumpStart / 100) * 220).toFixed(1)}" cy="9" r="4" fill="var(--chart-2)" stroke="var(--panel)" stroke-width="1.5"/>
+            <circle cx="${((jumpEnd / 100) * 220).toFixed(1)}" cy="9" r="4.5" fill="var(--ok)" stroke="var(--panel)" stroke-width="1.5"/>
+          </svg>
+          <div class="jump-scale tabular"><span>0</span><span>${num(jumpStart)} → ${num(jumpEnd)}</span><span>100</span></div>
+        </div>
+        <div class="hero-acts">
+          ${adopt ? `<button type="button" class="btn success" data-adopt="${esc(rec.model)}" ${busy() ? "disabled" : ""}>${icon("check")}${esc(T.adopt_apps(nTargets))}</button>` : ""}
+          <button type="button" class="btn" data-ignore="${esc(rec.model)}">${icon("mute")}${esc(T.ignore)}</button>
+        </div>
+      </div>
+    </div>
+  </section>`;
 }
 
+function renderKPIs() {
+  const inc = data.incumbent;
+  const res = inc.result;
+  const rec = data.recommendation;
+  const run = latestCandRun();
+  const c = data.config;
+
+  let bestDelta = null, bestModel = T.kpi_none;
+  if (rec) {
+    bestDelta = rec.delta;
+    bestModel = rec.model;
+  } else if (run?.candidates?.length) {
+    const pos = run.candidates.filter((x) => x.compare?.delta != null).sort((a, b) => b.compare.delta - a.compare.delta)[0];
+    if (pos) { bestDelta = pos.compare.delta; bestModel = pos.model; }
+  }
+
+  const recCand = rec ? findCandidate(rec.model, rec.run) : null;
+  const fit = recCand?.fit || res?.fit || null;
+  const budget = Number(c.vram_budget_gb) || 0;
+  const vramGb = fit?.vram_gb ?? null;
+  const sizeGb = fit?.size_gb ?? (fit?.size ? fit.size / 1073741824 : null);
+  const wGb = (vramGb != null && sizeGb != null) ? Math.min(vramGb, sizeGb) : vramGb;
+  const kvGb = (vramGb != null && wGb != null) ? Math.max(0, vramGb - wGb) : 0;
+  const wPct = (budget > 0 && wGb != null) ? Math.min(100, (wGb / budget) * 100) : 0;
+  const kPct = (budget > 0 && kvGb > 0) ? Math.min(100 - wPct, (kvGb / budget) * 100) : 0;
+  const overBudget = budget > 0 && vramGb != null && vramGb > budget;
+
+  const p = presetOf(data.schedule);
+  const schedSub = `${p ? T[p[1]][0] : data.schedule}${c.concurrency ? ` · ${T.kpi_threads(c.concurrency)}` : ""}`;
+  const sparkColor = bestDelta != null && bestDelta < 0 ? "var(--bad)" : "var(--ok)";
+
+  $("#kpis").innerHTML = `<section class="kpi-grid" aria-label="Telemetry">
+    <div class="surface kpi">
+      <div class="kpi-top"><span>${esc(T.kpi_current)}</span><span class="kpi-ico">${icon("cpu")}</span></div>
+      <div>
+        <div class="kpi-val sm mono">${esc(inc.model || "—")}</div>
+        <div class="kpi-sub tabular">${res ? `${num(res.total)} / 100${res.speed?.tokens_per_s != null ? ` · ${num(res.speed.tokens_per_s, 0)} tok/s` : ""}` : esc(T.inc_none)}</div>
+      </div>
+    </div>
+
+    <div class="surface kpi">
+      <div class="kpi-top">
+        <span>${esc(T.kpi_best)}</span>
+        <svg width="46" height="20" viewBox="0 0 46 20" fill="none" aria-hidden="true">
+          <path d="${bestDelta != null && bestDelta < 0 ? "M2 4L14 7L24 6L35 14L44 16" : "M2 16L13 13L22 14L33 6L44 3"}" stroke="${sparkColor}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          <circle cx="44" cy="${bestDelta != null && bestDelta < 0 ? 16 : 3}" r="2.5" fill="${sparkColor}"/>
+        </svg>
+      </div>
+      <div>
+        <div class="kpi-val ${bestDelta != null ? (bestDelta >= 0 ? "ok" : "down") : ""} tabular">${bestDelta != null ? sgn(bestDelta) : "—"}</div>
+        <div class="kpi-sub mono">${esc(bestModel)}</div>
+      </div>
+    </div>
+
+    <div class="surface kpi">
+      <div class="kpi-top"><span>${esc(T.kpi_vram)}</span><span class="kpi-ico">${icon("gauge")}</span></div>
+      <div>
+        <div class="tabular" style="display:flex;align-items:baseline;justify-content:space-between;gap:6px">
+          <strong style="font-size:18px">${vramGb != null ? num(vramGb) : "—"}</strong>
+          <span style="font-size:12px;color:var(--muted)">/ ${num(budget)} ${T.gb}</span>
+        </div>
+        <div class="vram-bar">
+          <div class="${overBudget ? "vram-seg-bad" : "vram-seg-w"}" style="width:${wPct.toFixed(1)}%"></div>
+          ${kPct > 0 ? `<div class="vram-seg-k" style="width:${kPct.toFixed(1)}%"></div>` : ""}
+        </div>
+        <div class="vram-meta tabular">
+          <span>${wGb != null ? `${num(wGb)} ${T.kpi_weights}` : "—"}</span>
+          <span>${kvGb > 0.05 ? `${num(kvGb)} ${T.kpi_kv}` : `${c.num_ctx ? c.num_ctx.toLocaleString(LOCALE) : "—"} ctx`}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="surface kpi">
+      <div class="kpi-top"><span>${esc(T.kpi_next)}</span><span class="kpi-ico">${icon("clock")}</span></div>
+      <div>
+        <div class="kpi-val sm tabular">${esc(when(data.next_run))}</div>
+        <div class="kpi-sub">${esc(schedSub)}</div>
+      </div>
+    </div>
+  </section>`;
+}
+
+function getVizCandidate() {
+  const run = latestCandRun();
+  if (!run) return null;
+  const scored = run.candidates.filter((c) => Object.keys(c.suites || {}).length);
+  if (!scored.length) return null;
+  if (selectedModel) {
+    const hit = scored.find((c) => c.model === selectedModel);
+    if (hit) return hit;
+  }
+  if (data.recommendation) {
+    const hit = scored.find((c) => c.model === data.recommendation.model);
+    if (hit) return hit;
+  }
+  return scored.find((c) => c.verdict === "recommended") || scored[0];
+}
+
+function renderAnalytics() {
+  const inc = data.incumbent;
+  const res = inc.result;
+  const sc = suiteScores(res);
+  const total = res?.total;
+  const r = 29, circ = 2 * Math.PI * r;
+  const offset = circ * (1 - Math.max(0, Math.min(100, total || 0)) / 100);
+  const names = suiteNames();
+
+  const incBlocks = names.filter((n) => sc[n]).map((n) => {
+    const s = sc[n];
+    const w = suiteCfg(n).weight;
+    const head = `${esc(suiteLabel(n))}${w !== 1 ? `<em>${esc(T.weight(w))}</em>` : ""}`;
+    if (s.skipped) return `<div class="surface-subtle suite-box"><div class="suite-box-head"><b>${head}</b><span>—</span></div><div class="skip-note">${esc(T.skipped)}${COLON}${esc(s.skipped)}</div></div>`;
+    const rows = Object.entries(s.tasks).map(([t, v]) => `<div class="task-row" title="${esc((v.notes || []).join("\n"))}"><span class="task-name">${esc(taskLabel(n, t))}</span>${meter(v.score)}<span class="task-val tabular">${num(v.score, 0)}</span></div>`).join("");
+    return `<div class="surface-subtle suite-box"><div class="suite-box-head"><b>${head}</b><strong class="tabular">${num(s.mean, 1)}</strong></div>${rows}</div>`;
+  }).join("");
+  const incPtps = candPromptTps(res);
+
+  const incCard = `<div class="surface pad card-col">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h2 class="sec-label">${esc(T.inc)}</h2>
+      ${res?.evaluated_at ? `<span class="pill neutral tabular">${esc(day(res.evaluated_at))}</span>` : ""}
+    </div>
+    <div class="inc-top">
+      <div class="ring-box">
+        <svg viewBox="0 0 72 72" role="img" aria-label="${total == null ? "—" : num(total)} / 100">
+          <circle cx="36" cy="36" r="${r}" fill="none" stroke="var(--line-2)" stroke-width="7"/>
+          <circle cx="36" cy="36" r="${r}" fill="none" stroke="var(--chart-2)" stroke-width="7" stroke-linecap="round"
+            stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${offset.toFixed(2)}" class="ring-arc"/>
+        </svg>
+        <div class="ring-num tabular">${total == null ? "—" : num(total, 1)}</div>
+      </div>
+      <div class="inc-who">
+        <b>${esc(inc.model || T.inc_unknown)}</b>
+        <span class="tabular">${res?.fit ? `${num(res.fit.gpu_pct, 0)}% ${T.gpu} · ${num(res.fit.vram_gb)} ${T.gb} · ${num(res.fit.load_s)} s ${T.load}` : esc(T.inc_none)}</span>
+      </div>
+    </div>
+    ${res ? `<div class="suite-grid">${incBlocks}</div>
+      <div class="facts-foot tabular">
+        <span>${esc(T.speed)} <strong>${num(res.speed?.tokens_per_s, 0)} tok/s</strong></span>
+        ${incPtps != null ? `<span>${esc(T.prompt_speed)} <strong>${num(incPtps, 0)} tok/s</strong></span>` : ""}
+        ${data.config.num_ctx ? `<span>${esc(T.ctx)} <strong>${Number(data.config.num_ctx).toLocaleString(LOCALE)}</strong></span>` : ""}
+      </div>` : ""}
+  </div>`;
+
+  // Dual-view Benchmark Visualizer
+  const cand = getVizCandidate();
+  const run = latestCandRun();
+  let vizSub = "—", legend = "", canvas = `<div class="viz-empty">${esc(T.viz_empty)}</div>`, summary = "";
+
+  if (vizMode === "suites" && cand && res) {
+    vizSub = T.viz_sub_bars(inc.model, cand.model);
+    legend = `<span class="leg-item"><span class="leg-dot" style="background:var(--chart-2)"></span><span class="mono">${esc(inc.model)}</span></span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--chart-1)"></span><strong class="mono">${esc(cand.model)}</strong></span>`;
+    const activeSuites = names.filter((n) => sc[n]?.mean != null || cand.compare?.suites?.[n] || cand.suites?.[n]?.tasks);
+    if (activeSuites.length) {
+      const csc = suiteScores(cand);
+      const w = 540, rowH = 56, padL = 88, padR = 66, padT = 10, barArea = w - padL - padR;
+      const h = padT + activeSuites.length * rowH + 22;
+      const grid = [0, 25, 50, 75, 100].map((tick) => {
+        const x = padL + (tick / 100) * barArea;
+        return `<line x1="${x}" y1="${padT}" x2="${x}" y2="${h - 24}" stroke="var(--line)" stroke-width="1" stroke-dasharray="3 3" opacity="0.65"/>
+                <text x="${x}" y="${h - 6}" text-anchor="middle" fill="var(--muted)" font-size="12" class="tabular">${tick}</text>`;
+      }).join("");
+      const rows = activeSuites.map((n, idx) => {
+        const y0 = padT + idx * rowH;
+        const iv = cand.compare?.suites?.[n]?.incumbent ?? sc[n]?.mean ?? 0;
+        const cv = cand.compare?.suites?.[n]?.score ?? csc[n]?.mean ?? 0;
+        const d = cand.compare?.suites?.[n]?.delta ?? (cv - iv);
+        const iw = Math.max(4, (iv / 100) * barArea);
+        const cw = Math.max(4, (cv / 100) * barArea);
+        return `<text x="${padL - 10}" y="${y0 + 25}" text-anchor="end" fill="var(--text)" font-size="12" font-weight="600">${esc(short(suiteLabel(n), 11))}</text>
+          <rect x="${padL}" y="${y0 + 8}" width="${barArea}" height="12" rx="6" fill="var(--line-2)"/>
+          <rect x="${padL}" y="${y0 + 8}" width="${iw.toFixed(1)}" height="12" rx="6" fill="var(--chart-2)"/>
+          <rect x="${padL}" y="${y0 + 24}" width="${barArea}" height="12" rx="6" fill="var(--line-2)"/>
+          <rect x="${padL}" y="${y0 + 24}" width="${cw.toFixed(1)}" height="12" rx="6" fill="var(--chart-1)"/>
+          <text x="${padL + barArea + 8}" y="${y0 + 18}" fill="var(--muted)" font-size="12" class="tabular">${num(iv, 1)}</text>
+          <text x="${padL + barArea + 8}" y="${y0 + 34}" fill="${d >= 0 ? "var(--ok)" : "var(--bad)"}" font-size="12" font-weight="700" class="tabular">${sgn(d)}</text>`;
+      }).join("");
+      canvas = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(T.viz_suites)}">${grid}${rows}</svg>`;
+    }
+  } else if (vizMode === "scatter" && run) {
+    vizSub = T.viz_sub_scatter;
+    legend = `<span class="leg-item"><span class="leg-dot" style="background:var(--ok)"></span><span>${esc(T.v.recommended)}</span></span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--bad)"></span><span>${esc(T.v.rejected)}</span></span>
+              <span class="leg-item"><span class="leg-dot" style="background:var(--chart-2)"></span><span>${esc(T.v.current)}</span></span>`;
+    const pts = [];
+    if (res?.total != null && res?.speed?.tokens_per_s != null) {
+      pts.push({ model: inc.model, label: short(inc.model, 16), x: res.speed.tokens_per_s, y: res.total, color: "var(--chart-2)", isInc: true });
+    }
+    for (const c of run.candidates || []) {
+      const y = c.compare?.total ?? c.total;
+      const x = c.speed?.tokens_per_s;
+      if (y != null && x != null) {
+        pts.push({
+          model: c.model, label: short(c.model, 16), x, y,
+          color: c.verdict === "recommended" ? "var(--ok)" : "var(--bad)",
+          selected: (selectedModel || cand?.model) === c.model,
+        });
+      }
+    }
+    if (pts.length) {
+      const xs = pts.map((p) => p.x), ys = pts.map((p) => p.y);
+      const maxX = Math.max(20, Math.ceil(Math.max(...xs) * 1.18 / 10) * 10);
+      const minY = Math.max(0, Math.floor((Math.min(...ys) - 8) / 10) * 10);
+      const maxY = Math.min(100, Math.max(minY + 20, Math.ceil((Math.max(...ys) + 5) / 5) * 5));
+      const w = 540, h = 260, padL = 46, padR = 26, padT = 18, padB = 38;
+      const pw = w - padL - padR, ph = h - padT - padB;
+      const sx = (v) => padL + (Math.max(0, Math.min(maxX, v)) / maxX) * pw;
+      const sy = (v) => padT + (1 - (Math.max(minY, Math.min(maxY, v)) - minY) / (maxY - minY)) * ph;
+
+      const xTicks = 5;
+      const gridX = Array.from({ length: xTicks + 1 }, (_, i) => Math.round((maxX * i) / xTicks)).map((v) =>
+        `<line x1="${sx(v).toFixed(1)}" y1="${padT}" x2="${sx(v).toFixed(1)}" y2="${h - padB}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity="0.6"/>
+         <text x="${sx(v).toFixed(1)}" y="${h - 16}" text-anchor="middle" fill="var(--muted)" font-size="12" class="tabular">${v}</text>`
+      ).join("");
+      const yStep = Math.max(10, Math.round((maxY - minY) / 4 / 5) * 5);
+      const yVals = [];
+      for (let v = minY; v <= maxY; v += yStep) yVals.push(v);
+      if (yVals[yVals.length - 1] !== maxY) yVals.push(maxY);
+      const gridY = yVals.map((v) =>
+        `<line x1="${padL}" y1="${sy(v).toFixed(1)}" x2="${w - padR}" y2="${sy(v).toFixed(1)}" stroke="var(--line)" stroke-width="1" stroke-dasharray="2 3" opacity="0.6"/>
+         <text x="${padL - 8}" y="${(sy(v) + 4).toFixed(1)}" text-anchor="end" fill="var(--muted)" font-size="12" class="tabular">${v}</text>`
+      ).join("");
+
+      let zone = "";
+      if (res?.total != null && res?.speed?.tokens_per_s != null) {
+        const minSpeed = res.speed.tokens_per_s * (data.config.min_speed_ratio || 0);
+        const minScore = Math.min(maxY, res.total + (data.config.min_improvement || 0));
+        const wx = sx(minSpeed), wy = sy(minScore);
+        zone = `<rect x="${wx.toFixed(1)}" y="${padT}" width="${Math.max(0, w - padR - wx).toFixed(1)}" height="${Math.max(0, wy - padT).toFixed(1)}" rx="6" fill="var(--ok)" opacity="0.09"/>
+          <line x1="${wx.toFixed(1)}" y1="${padT}" x2="${wx.toFixed(1)}" y2="${h - padB}" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>
+          <line x1="${padL}" y1="${wy.toFixed(1)}" x2="${w - padR}" y2="${wy.toFixed(1)}" stroke="var(--ok)" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.7"/>
+          <text x="${(w - padR - 6).toFixed(1)}" y="${padT + 15}" text-anchor="end" fill="var(--ok)" font-size="12" font-weight="600">${esc(T.win_zone)}</text>`;
+      }
+
+      const circles = pts.map((p, idx) => {
+        const px = sx(p.x), py = sy(p.y);
+        const anchor = px > w - padR - 95 ? "end" : px < padL + 85 ? "start" : "middle";
+        const dx = anchor === "end" ? -10 : anchor === "start" ? 10 : 0;
+        const dy = anchor === "middle" ? (idx % 2 === 0 ? -12 : 18) : 4;
+        return `<g class="${p.isInc ? "" : "scatter-pt"}" ${p.isInc ? "" : `data-scatter-model="${esc(p.model)}" tabindex="0" role="button" aria-label="${esc(p.model)}"`}>
+          ${p.selected ? `<circle cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="12" fill="${p.color}" opacity="0.18"/>` : ""}
+          <circle class="dot-core" cx="${px.toFixed(1)}" cy="${py.toFixed(1)}" r="${p.selected ? 7 : 6}" fill="${p.color}" stroke="var(--panel)" stroke-width="2"/>
+          <text x="${(px + dx).toFixed(1)}" y="${(py + dy).toFixed(1)}" text-anchor="${anchor}" fill="var(--text)" font-size="12" font-weight="${p.selected ? 700 : 500}">${esc(p.label)}</text>
+        </g>`;
+      }).join("");
+      canvas = `<svg viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(T.viz_scatter)}">${gridX}${gridY}${zone}<text x="${(padL + pw / 2).toFixed(1)}" y="${h - 1}" text-anchor="middle" fill="var(--muted)" font-size="12">${esc(T.speed_axis)}</text>${circles}</svg>`;
+    }
+  }
+
+  if (cand) {
+    const d = cand.compare?.delta;
+    const gRatio = (cand.speed?.tokens_per_s != null && res?.speed?.tokens_per_s > 0)
+      ? `${Math.round((cand.speed.tokens_per_s / res.speed.tokens_per_s) * 100)}% (${num(cand.speed.tokens_per_s, 0)} tok/s)` : "—";
+    const cPtps = candPromptTps(cand);
+    const pRatio = (cPtps != null && incPtps > 0)
+      ? `${Math.round((cPtps / incPtps) * 100)}% (${num(cPtps, 0)} tok/s)` : "—";
+    summary = `<div class="viz-summary tabular">
+      <span>${esc(T.total_delta)}<strong class="${cls(d)}">${d != null ? `${sgn(d)} pts` : "—"}</strong></span>
+      <span>${esc(T.gen_ratio)}<strong>${esc(gRatio)}</strong></span>
+      <span>${esc(T.prompt_ratio)}<strong>${esc(pRatio)}</strong></span>
+      <span>${esc(T.gpu)}<strong>${cand.fit ? `${num(cand.fit.gpu_pct, 0)}% · ${num(cand.fit.vram_gb)} ${T.gb}` : "—"}</strong></span>
+    </div>`;
+  }
+
+  const vizCard = `<div class="surface pad card-col">
+    <div class="card-head">
+      <div style="min-width:0">
+        <h2 class="sec-label">${esc(T.viz_heading)}</h2>
+        <p class="card-head-sub">${esc(vizSub)}</p>
+      </div>
+      <div class="seg" role="tablist" aria-label="${esc(T.viz_heading)}">
+        <button type="button" role="tab" data-viz="suites" aria-selected="${vizMode === "suites"}">${esc(T.viz_suites)}</button>
+        <button type="button" role="tab" data-viz="scatter" aria-selected="${vizMode === "scatter"}">${esc(T.viz_scatter)}</button>
+      </div>
+    </div>
+    ${legend ? `<div class="viz-legend">${legend}</div>` : ""}
+    <div class="viz-canvas">${canvas}</div>
+    ${summary}
+  </div>`;
+
+  $("#analytics").innerHTML = `<section class="analytics">${incCard}${vizCard}</section>`;
+}
+
+function verdictPill(c) {
+  if (c.verdict === "recommended") return `<span class="pill ok">${icon("check")}${esc(T.v.recommended)}</span>`;
+  if (c.verdict === "rejected") return `<span class="pill bad">${icon("x")}${esc(T.v.rejected)}</span>`;
+  return `<span class="pill neutral">${esc(T.v[c.verdict] || c.verdict || "—")}</span>`;
+}
+function suiteCell(c, n) {
+  const d = c.compare?.suites?.[n];
+  if (d) return `<span class="tabular">${num(d.score, 0)} <span class="${cls(d.delta)}" style="font-size:11.5px">${sgn(d.delta)}</span></span>`;
+  const s = c.suites?.[n];
+  return `<span style="color:var(--faint)" title="${esc(s?.skipped || s?.error || "")}">—</span>`;
+}
+function gpuCell(c) {
+  if (!c.fit) return `<span style="color:var(--faint)">—</span>`;
+  return `<span class="gpu-cell tabular">${meter(c.fit.gpu_pct, c.fit.gpu_pct < 100 ? "bad" : "ok")}<span>${num(c.fit.vram_gb)} ${T.gb}</span></span>`;
+}
 function candTaskDetail(c) {
   const sc = suiteScores(c);
   const blocks = suiteNames().filter((n) => c.suites?.[n]).map((n) => {
     const raw = c.suites[n];
     const w = suiteCfg(n).weight;
-    const head = `${esc(suiteLabel(n))}${w !== 1 ? `<em>${esc(T.weight(w))}</em>` : ""}`;
-    if (!raw.tasks) return `<div class="app"><h4><b>${head}</b><span>—</span></h4><div class="skip">${esc(raw.skipped || raw.error || T.skipped)}</div></div>`;
-    const mean = sc[n]?.mean;
+    const head = `${esc(suiteLabel(n))}${w !== 1 ? ` <span style="color:var(--muted);font-weight:400">${esc(T.weight(w))}</span>` : ""}`;
+    if (!raw.tasks) return `<div class="surface-subtle detail-suite"><div class="suite-box-head"><b>${head}</b><span>—</span></div><div class="skip-note">${esc(raw.skipped || raw.error || T.skipped)}</div></div>`;
+    const sd = c.compare?.suites?.[n];
     const rows = Object.entries(raw.tasks).map(([t, v]) => {
       const d = c.compare?.tasks?.[`${n}/${t}`];
-      const dl = d != null ? ` <small class="${cls(d)}">${sgn(d)}</small>` : "";
-      const sec = v.avg_seconds != null ? `<small class="faint"> · ${num(v.avg_seconds)} s</small>` : "";
-      return `<div class="task" title="${esc((v.notes || []).join("\n"))}"><span class="name">${esc(taskLabel(n, t))}</span>${meter(v.score)}<span class="val">${num(v.score, 0)}${dl}${sec}</span></div>`;
+      const dHtml = d != null ? ` <span class="${cls(d)}">(${sgn(d)})</span>` : "";
+      const sec = v.avg_seconds != null ? ` · <span style="color:var(--muted);font-weight:400">${num(v.avg_seconds)} s</span>` : "";
+      const barCls = d != null ? (d >= 0 ? "ok" : "bad") : "";
+      return `<div class="detail-task" title="${esc((v.notes || []).join("\n"))}">
+        <div class="detail-task-row"><span class="task-name">${esc(taskLabel(n, t))}</span><span class="tabular" style="font-weight:600">${num(v.score, 0)}${dHtml}${sec}</span></div>
+        ${meter(v.score, barCls)}
+      </div>`;
     }).join("");
-    return `<div class="app"><h4><b>${head}</b><span>${num(mean, 1)}</span></h4>${rows}</div>`;
+    return `<div class="surface-subtle detail-suite"><div class="suite-box-head"><b>${head}</b><span class="tabular"><strong>${num(sc[n]?.mean, 1)}</strong>${sd ? ` <span class="${cls(sd.delta)}">${sgn(sd.delta)}</span>` : ""}</span></div>${rows}</div>`;
   }).join("");
   const ptps = candPromptTps(c);
   const meta = [
-    ptps != null ? `<span>${esc(T.prompt_speed)} <b>${num(ptps, 0)} tok/s</b></span>` : "",
-    c.fit?.load_s != null ? `<span>${esc(T.load)} <b>${num(c.fit.load_s)} s</b></span>` : "",
+    ptps != null ? `<span>${esc(T.prompt_speed)}: <strong>${num(ptps, 0)} tok/s</strong></span>` : "",
+    c.fit?.load_s != null ? `<span>${esc(T.load)}: <strong>${num(c.fit.load_s)} s</strong></span>` : "",
+    c.size ? `<span>${esc(T.size)}: <strong>${num(c.size / 1073741824)} ${T.gb}</strong></span>` : "",
     c.confirmed ? `<span class="pill info">${esc(T.confirmed)}</span>` : "",
   ].filter(Boolean).join("");
   const canAct = fullName(c.model) !== fullName(data.incumbent?.model);
-  const acts = canAct ? `<div style="display:flex;gap:8px;flex-wrap:wrap">${data.config.adopt.enabled ? `<button type="button" class="btn sm primary" data-adopt="${esc(c.model)}" ${busy() ? "disabled" : ""}>${icon("check")}${esc(T.adopt)}</button>` : ""}<button type="button" class="btn sm" data-ignore="${esc(c.model)}">${icon("mute")}${esc(T.ignore)}</button></div>` : "";
-  return `<div class="cand-detail">${blocks ? `<div class="apps">${blocks}</div>` : ""}<div class="facts"><div style="display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center">${meta}</div>${acts}</div></div>`;
+  const acts = canAct ? `<div class="detail-acts">
+    ${data.config.adopt.enabled ? `<button type="button" class="btn primary xs" data-adopt="${esc(c.model)}" ${busy() ? "disabled" : ""}>${icon("check")}${esc(T.adopt)}</button>` : ""}
+    <button type="button" class="btn xs" data-ignore="${esc(c.model)}">${icon("mute")}${esc(T.ignore)}</button>
+  </div>` : "";
+  return `<div class="detail-pane">
+    ${blocks ? `<div class="detail-grid">${blocks}</div>` : `<div class="skip-note">${esc(c.reason || "")}</div>`}
+    <div class="detail-foot"><div class="detail-meta tabular">${meta}</div>${acts}</div>
+  </div>`;
 }
 
 function renderCands() {
-  const run = (data.runs || []).find((r) => r.candidates?.length);
-  $("#candsHead").innerHTML = `<div class="section-title"><span>${esc(T.cands)}${run ? ` <small>${esc(T.cands_of(day(run.started)))}</small>` : ""}</span><button type="button" class="act-link" id="testToggle">${esc(T.test_btn)}</button></div>`;
-  if (!run) { $("#cands").innerHTML = `<div class="card empty">${esc(T.no_cands)}</div>`; return; }
-  const cs = run.candidates;
+  const run = latestCandRun();
+  if (!run) {
+    $("#cands").innerHTML = `<section class="surface matrix">
+      <div class="matrix-head">
+        <div class="matrix-title"><h2 class="sec-label">${esc(T.cands)}</h2>
+          <button type="button" class="link-btn show-sm" data-open-test="1">${icon("flask")}${esc(T.test_btn)}</button>
+        </div>
+      </div>
+      <div class="empty">${esc(T.no_cands)}</div>
+    </section>`;
+    return;
+  }
+  const all = run.candidates;
+  const recCnt = all.filter((c) => c.verdict === "recommended").length;
+  const rejCnt = all.filter((c) => c.verdict === "rejected").length;
+  const q = searchQuery.trim().toLowerCase();
+  const filtered = all.filter((c) => {
+    if (filterMode !== "all" && c.verdict !== filterMode) return false;
+    if (q && !c.model.toLowerCase().includes(q) && !String(c.reason || "").toLowerCase().includes(q)) return false;
+    return true;
+  });
   const names = suiteNames();
-  const head = [T.th_model, T.th_gpu, "tok/s", T.th_total, ...names.map((n) => short(suiteLabel(n))), T.th_verdict];
-  const rows = cs.map((c) => {
+  const activeSel = selectedModel || getVizCandidate()?.model;
+  const head = [T.th_model, T.th_gpu, "tok/s", T.th_total, ...names.map((n) => short(suiteLabel(n), 9)), T.th_verdict];
+
+  const rows = filtered.map((c) => {
     const open = expandedCands.has(c.model);
-    const main = `<tr data-toggle-cand="${esc(c.model)}" style="cursor:pointer" aria-expanded="${open}"><td><div class="m">${esc(c.model)}${c.confirmed ? ` <span class="pill info">${esc(T.confirmed)}</span>` : ""}</div><div class="why">${esc(c.reason || "")}</div></td>
-      <td>${gpuCell(c)}</td><td class="num">${num(c.speed?.tokens_per_s, 0)}</td>
-      <td class="num"><b>${num(c.compare?.total ?? c.total)}</b>${c.compare ? `<div class="${cls(c.compare.delta)}" style="font-size:11px">${sgn(c.compare.delta)}</div>` : ""}</td>
-      ${names.map((n) => `<td class="num">${suiteCell(c, n)}</td>`).join("")}<td>${verdictPill(c)}</td></tr>`;
-    return open ? `${main}<tr class="cand-row-detail"><td colspan="${head.length}" style="border-top:0;padding-top:2px">${candTaskDetail(c)}</td></tr>` : main;
+    const isSel = activeSel === c.model;
+    const main = `<tr class="cand-row${isSel ? " sel" : ""}" data-toggle-cand="${esc(c.model)}" aria-expanded="${open}">
+      <td><div class="m-cell">${icon("chevron", `chev${open ? " open" : ""}`)}<span class="m-name">${esc(c.model)}</span>${c.confirmed ? `<span class="pill info tag">${esc(T.confirmed)}</span>` : ""}</div>
+        ${c.reason ? `<div class="m-reason">${esc(c.reason)}</div>` : ""}</td>
+      <td>${gpuCell(c)}</td>
+      <td class="num tabular">${num(c.speed?.tokens_per_s, 0)}</td>
+      <td class="num tabular"><b>${num(c.compare?.total ?? c.total)}</b>${c.compare ? `<div class="sub-delta ${cls(c.compare.delta)}">${sgn(c.compare.delta)}</div>` : ""}</td>
+      ${names.map((n) => `<td class="num">${suiteCell(c, n)}</td>`).join("")}
+      <td>${verdictPill(c)}</td>
+    </tr>`;
+    return open ? `${main}<tr class="cand-exp"><td colspan="${head.length}">${candTaskDetail(c)}</td></tr>` : main;
   }).join("");
-  const cards = cs.map((c) => {
+
+  const cards = filtered.map((c) => {
     const open = expandedCands.has(c.model);
-    return `<div class="cand" data-toggle-cand="${esc(c.model)}" aria-expanded="${open}"><div class="row1"><span class="m">${esc(c.model)}${c.confirmed ? ` <span class="pill info">${esc(T.confirmed)}</span>` : ""}</span>${verdictPill(c)}</div>
-      <div class="grid"><div>${esc(T.total)}<b>${num(c.compare?.total ?? c.total)} <span class="${cls(c.compare?.delta)}" style="font-size:11px">${c.compare ? sgn(c.compare.delta) : ""}</span></b></div>
-        <div>${esc(T.vram)}<b>${c.fit ? `${num(c.fit.vram_gb)} ${T.gb}` : "—"}</b></div><div>tok/s<b>${num(c.speed?.tokens_per_s, 0)}</b></div>
-        ${c.compare ? names.map((n) => `<div>${esc(suiteLabel(n))}<b>${suiteCell(c, n)}</b></div>`).join("") : ""}</div>
-      ${c.reason ? `<div class="why">${esc(c.reason)}</div>` : ""}${open ? candTaskDetail(c) : ""}</div>`;
+    const isSel = activeSel === c.model;
+    return `<div class="cand-card${isSel ? " sel" : ""}" data-toggle-cand="${esc(c.model)}" aria-expanded="${open}">
+      <div class="cc-top"><span class="m-name">${esc(c.model)}${c.confirmed ? ` <span class="pill info tag">${esc(T.confirmed)}</span>` : ""}</span>${verdictPill(c)}</div>
+      <div class="cc-grid tabular">
+        <div class="cc-stat">${esc(T.total)}<b>${num(c.compare?.total ?? c.total)} ${c.compare ? `<span class="${cls(c.compare.delta)}">${sgn(c.compare.delta)}</span>` : ""}</b></div>
+        <div class="cc-stat">${esc(T.vram)}<b>${c.fit ? `${num(c.fit.vram_gb)} ${T.gb}` : "—"}</b></div>
+        <div class="cc-stat">tok/s<b>${num(c.speed?.tokens_per_s, 0)}</b></div>
+      </div>
+      ${c.reason ? `<div class="cc-why">${esc(c.reason)}</div>` : ""}
+      ${open ? `<div style="margin-top:12px;border-radius:12px;overflow:hidden;border:1px solid var(--line)">${candTaskDetail(c)}</div>` : ""}
+    </div>`;
   }).join("");
-  $("#cands").innerHTML = `<div class="card cands-table" style="padding:12px 6px 4px;overflow-x:auto"><table class="table"><thead><tr>${head.map((h, i) => `<th class="${i >= 2 && i < head.length - 1 ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>
-    <div class="card cands-cards">${cards}</div>`;
+
+  $("#cands").innerHTML = `<section class="surface matrix" aria-label="${esc(T.cands)}">
+    <div class="matrix-head">
+      <div class="matrix-title">
+        <h2 class="sec-label">${esc(T.cands)}</h2>
+        <span class="pill neutral tabular">${esc(T.cands_of(day(run.started)))}</span>
+        <span class="matrix-hint hide-sm">${esc(T.cands_hint)}</span>
+        <button type="button" class="link-btn show-sm" style="margin-left:auto" data-open-test="1">${icon("flask")}${esc(T.test_btn)}</button>
+      </div>
+      <div class="matrix-tools">
+        <div class="seg" role="tablist" aria-label="Filter">
+          <button type="button" role="tab" data-filter="all" aria-selected="${filterMode === "all"}">${esc(T.all_lbl(all.length))}</button>
+          <button type="button" role="tab" data-filter="recommended" aria-selected="${filterMode === "recommended"}">${esc(T.rec_lbl(recCnt))}</button>
+          <button type="button" role="tab" data-filter="rejected" aria-selected="${filterMode === "rejected"}">${esc(T.rej_lbl(rejCnt))}</button>
+        </div>
+        <div class="search-wrap">
+          ${icon("search")}
+          <label for="candSearch" class="sr-only">${esc(T.search_ph)}</label>
+          <input id="candSearch" class="input" type="search" value="${esc(searchQuery)}" placeholder="${esc(T.search_ph)}">
+        </div>
+      </div>
+    </div>
+    <div class="table-wrap">
+      ${filtered.length ? `<table class="tbl"><thead><tr>${head.map((h, i) => `<th class="${i >= 2 && i < head.length - 1 ? "num" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>` : `<div class="empty">${esc(T.no_matches)}</div>`}
+    </div>
+    <div class="cand-cards">${filtered.length ? cards : `<div class="empty">${esc(T.no_matches)}</div>`}</div>
+  </section>`;
 }
 
-function renderIgnored() {
+function sourceBadge(src) {
+  if (!src) return "";
+  const cls = (src === "ollama.com" || src === "huggingface") ? " auto" : src === "successor" ? " succ" : "";
+  return `<span class="src-badge${cls}">${esc(src)}</span>`;
+}
+
+function renderBottom() {
   const ign = Object.keys(data.ignored || {});
-  if (!ign.length) { $("#ignored").innerHTML = ""; return; }
-  const chips = ign.map((m) => `<span class="ign-chip">${esc(m)}<button type="button" data-unignore="${esc(m)}">${esc(T.unignore)}</button></span>`).join("");
-  $("#ignored").innerHTML = `<div class="section-title">${esc(T.ignored)}</div><div class="card"><div class="ign-list">${chips}</div></div>`;
-}
+  const ignHtml = `<div class="surface pad stack-sm">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <h2 class="sec-label">${esc(T.ignored)}</h2>
+      <span class="pill neutral tabular">${ign.length}</span>
+    </div>
+    <p style="margin:0;font-size:12px;color:var(--muted)">${esc(T.ignored_sub)}</p>
+    ${ign.length
+      ? `<div class="ign-chips">${ign.map((m) => `<span class="ign-chip">${esc(m)}<button type="button" data-unignore="${esc(m)}">${esc(T.unignore)}</button></span>`).join("")}</div>`
+      : `<div style="font-size:12.5px;color:var(--muted)">${esc(T.no_ignored)}</div>`}
+  </div>`;
 
-function renderRuns() {
   const runs = data.runs || [];
-  if (!runs.length) { $("#runs").innerHTML = `<div class="section-title">${esc(T.runs)}</div><div class="card empty">${esc(T.no_runs)}</div>`; return; }
+  const openRuns = new Set([...document.querySelectorAll("details.run-item[open]")].map((d) => d.id));
+  const dotCls = { recommended: "ok", failed: "bad", skipped: "warn", running: "info", cancelled: "", no_winner: "", dry: "" };
+  const pillCls = { recommended: "ok", no_winner: "neutral", dry: "neutral", cancelled: "neutral", running: "info", skipped: "warn", failed: "bad" };
+
   const items = runs.map((r) => {
     const st = r.status || "running";
-    const pillCls = { recommended: "ok", no_winner: "neutral", dry: "neutral", cancelled: "cancelled", running: "info", skipped: "warn", failed: "failed" }[st] || "neutral";
-    const cases = r.cases ? Object.entries(r.cases).map(([n, t]) => `<span>${esc(suiteLabel(n))}${COLON}<b>${Object.entries(t).map(([k, c]) => k === "_" ? esc(c) : `${esc(taskLabel(n, k))} ${c}`).join(", ")}</b></span>`).join("") : "";
+    const id = `run-${r.id}`;
+    const cases = r.cases ? Object.entries(r.cases).map(([n, tk]) =>
+      `<span class="disc-item">${esc(suiteLabel(n))}${COLON}<b>${Object.entries(tk).map(([k, v]) => k === "_" ? esc(v) : `${esc(taskLabel(n, k))} ${v}`).join(", ")}</b></span>`
+    ).join("") : "";
     const disc = r.discovery;
-    return `<details class="run" id="run-${esc(r.id)}"><summary><b>${esc(day(r.started))} · ${esc(new Date((r.started || 0) * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</b>
-        <span><span class="pill ${pillCls}">${esc(T.status[st] || st)}</span></span>
-        <span class="msg">${esc(r.message || "")}${r.trigger ? ` · ${esc(T.trig[r.trigger] || r.trigger)}` : ""}</span></summary>
-      <div class="body">
+    const picked = (disc?.picked || []).map((c) =>
+      `<span class="disc-item mono"><b>${esc(c.model)}</b><span>${c.size ? `${num(c.size / 1073741824)} ${T.gb}` : "—"}</span>${sourceBadge(c.source)}</span>`
+    ).join("");
+    const seen = (disc?.seen || []).map((s) =>
+      `<span class="disc-item mono">${esc(s.model)} <span style="color:var(--muted)">(${esc(s.skip)})</span>${sourceBadge(s.source)}</span>`
+    ).join("");
+    return `<details class="run-item" id="${esc(id)}"${openRuns.has(id) ? " open" : ""}>
+      <summary>
+        <div class="run-sum-l">
+          <span class="r-dot ${dotCls[st] || ""}" aria-hidden="true"></span>
+          <span class="run-when tabular">${esc(day(r.started))} · ${esc(new Date((r.started || 0) * 1000).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }))}</span>
+          <span class="run-msg">${esc(r.message || "")}${r.trigger ? ` · ${esc(T.trig[r.trigger] || r.trigger)}` : ""}</span>
+        </div>
+        <span class="pill ${pillCls[st] || "neutral"}">${esc(T.status[st] || st)}</span>
+      </summary>
+      <div class="run-body">
         ${cases ? `<h5>${esc(T.cases)}</h5><div class="kv">${cases}</div>` : ""}
-        ${disc ? `<h5>${esc(T.discovery)}</h5><div class="kv">${(disc.picked || []).map((c) => `<span class="mono"><b>${esc(c.model)}</b> ${num(c.size / 1073741824)} ${T.gb}</span>`).join("") || "—"}</div>
-          ${disc.seen?.length ? `<h5>${esc(T.seen)}</h5><div class="kv">${disc.seen.map((s) => `<span class="mono">${esc(s.model)} <span class="faint">(${esc(s.skip)})</span></span>`).join("")}</div>` : ""}
-          ${disc.notes?.length ? `<div class="kv faint" style="margin-top:6px">${disc.notes.map(esc).join("<br>")}</div>` : ""}` : ""}
-        ${r.log?.length ? `<h5>${esc(T.log)}</h5><pre>${esc(r.log.slice(-60).join("\n"))}</pre>` : ""}
-      </div></details>`;
+        ${disc ? `<h5>${esc(T.discovery)}</h5><div class="kv">${picked || "—"}</div>
+          ${seen ? `<h5>${esc(T.seen)}</h5><div class="kv">${seen}</div>` : ""}
+          ${disc.notes?.length ? `<div style="margin-top:6px;color:var(--muted)">${disc.notes.map(esc).join("<br>")}</div>` : ""}` : ""}
+        ${r.log?.length ? `<h5>${esc(T.log)}</h5><pre class="log-box">${esc(r.log.slice(-60).join("\n"))}</pre>` : ""}
+      </div>
+    </details>`;
   }).join("");
-  $("#runs").innerHTML = `<div class="section-title">${esc(T.runs)}</div><div class="card runs">${items}</div>`;
+
+  const ret = data.config.state_retention_days;
+  const runsHtml = `<div class="surface" style="overflow:hidden">
+    <div class="runs-head">
+      <h2 class="sec-label">${esc(T.runs)}</h2>
+      ${ret > 0 ? `<span class="pill neutral tabular">${esc(T.retention(ret))}</span>` : ""}
+    </div>
+    ${runs.length ? items : `<div class="empty">${esc(T.no_runs)}</div>`}
+  </div>`;
+
+  $("#bottom").innerHTML = `<section class="bottom-grid">${ignHtml}${runsHtml}</section>`;
 }
 
 function renderSchedule() {
   const el = $("#schedPanel");
-  if (!schedOpen) { el.innerHTML = ""; return; }
+  if (!schedOpen || !data) { el.innerHTML = ""; return; }
   if (schedChoice === null) {
     const p = presetOf(data.schedule);
     schedChoice = p ? p[0] : "custom";
     schedCustom = p ? "" : data.schedule;
   }
   const opt = (value, title, help, rec) => `<label class="opt${schedChoice === value ? " on" : ""}">
-      <input type="radio" name="sched" value="${esc(value)}"${schedChoice === value ? " checked" : ""}>
-      <b>${esc(title)}${rec ? `<em>${esc(T.recommended)}</em>` : ""}</b><span>${esc(help)}</span></label>`;
-  el.innerHTML = `<section class="sched"><h3>${esc(T.sched_title)}</h3><p>${esc(T.sched_help)}</p>
-    <div class="opts">${PRESETS.map(([v, k, rec]) => opt(v, T[k][0], T[k][1], rec)).join("")}
-      <label class="opt${schedChoice === "custom" ? " on" : ""}"><input type="radio" name="sched" value="custom"${schedChoice === "custom" ? " checked" : ""}>
-        <b>${esc(T.custom)}</b><span>${esc(T.custom_help)}</span>
-        <input class="custom" id="schedCustom" value="${esc(schedCustom)}" placeholder="1 04:00" autocomplete="off"></label></div>
-    <div class="sched-actions"><button type="button" class="btn sm ghost" id="schedCancel">${esc(T.cancel)}</button>
-      <button type="button" class="btn sm primary" id="schedSave">${esc(T.save)}</button></div></section>`;
+    <input type="radio" name="sched" value="${esc(value)}"${schedChoice === value ? " checked" : ""}>
+    <div><b>${esc(title)}${rec ? `<em>${esc(T.recommended)}</em>` : ""}</b><span>${esc(help)}</span></div></label>`;
+  el.innerHTML = `<section class="surface pad stack-sm" aria-label="${esc(T.sched_title)}">
+    <div class="test-head">
+      <div><h2>${esc(T.sched_title)}</h2><p>${esc(T.sched_help)}</p></div>
+      <button type="button" class="icon-btn" id="schedClose" aria-label="Close">${icon("x")}</button>
+    </div>
+    <div class="sched-grid">${PRESETS.map(([v, k, rec]) => opt(v, T[k][0], T[k][1], rec)).join("")}</div>
+    <div class="sched-foot">
+      <label class="sched-custom">
+        <span>${esc(T.custom)}</span>
+        <input id="schedCustom" class="input" type="text" value="${esc(schedCustom)}" placeholder="1 04:00, 15 04:00" title="${esc(T.custom_help)}" autocomplete="off">
+      </label>
+      <div class="sched-btns">
+        <button type="button" class="btn sm ghost" id="schedCancel">${esc(T.cancel)}</button>
+        <button type="button" class="btn sm primary" id="schedSave">${esc(T.save)}</button>
+      </div>
+    </div>
+  </section>`;
 }
 async function saveSchedule() {
   const spec = schedChoice === "custom" ? schedCustom.trim() : schedChoice;
@@ -655,37 +1642,81 @@ async function saveSchedule() {
   } catch (e) { toast(e.message, true); }
 }
 
-const busy = () => busyLocal || !!data?.running;
-const scheduleText = () => { const p = presetOf(data.schedule); return p ? `${T[p[1]][0].toLowerCase()} (${data.schedule_label})` : data.schedule_label; };
+function renderFooter() {
+  if (!data) return;
+  $("#foot").innerHTML = `<div>${esc(T.rules(data.config))}</div>
+    <div class="foot-acts">
+      <button type="button" class="link-btn" id="schedBtn">${esc(T.change)}</button>
+      ${data.version ? `<span class="mono">modelwatch ${esc(data.version)}</span>` : ""}
+    </div>`;
+}
 
 function render() {
+  renderHeader();
   if (!data) return;
-  $("#sub").textContent = data.running ? T.running : T.sub(ago(data.last_run), when(data.next_run));
-  const rb = $("#runBtn");
-  rb.disabled = busy() || !data.ollama_up;
-  rb.querySelector("span").textContent = data.running ? T.running : (innerWidth < 480 ? T.run_sm : T.run);
-  const ts = $("#testSubmit");
-  if (ts) ts.disabled = busy() || !data.ollama_up;
-  renderBanners(); renderRunning(); renderRec(); renderIncumbent(); renderCands(); renderIgnored();
-  const openRuns = [...document.querySelectorAll("details.run[open]")].map((d) => d.id);
-  renderRuns();
-  openRuns.forEach((id) => document.getElementById(id)?.setAttribute("open", ""));
-  if (location.hash && !render.scrolled) { render.scrolled = true; const el = document.getElementById(location.hash.slice(1)); if (el) { el.setAttribute("open", ""); el.scrollIntoView({ block: "center" }); } }
-  $("#foot").innerHTML = `${T.foot(esc(scheduleText()))}<button type="button" id="schedBtn">${esc(T.change)}</button><br>${esc(T.rules(data.config))}${data.version ? ` · modelwatch ${esc(data.version)}` : ""}`;
+  const searchEl = $("#candSearch");
+  const hadSearchFocus = document.activeElement === searchEl;
+  const searchPos = hadSearchFocus ? searchEl.selectionStart : null;
+  renderBanners();
+  renderRunning();
+  renderTestPanel();
+  renderRec();
+  renderKPIs();
+  renderAnalytics();
+  renderCands();
+  if (hadSearchFocus) {
+    const next = $("#candSearch");
+    if (next) { next.focus(); if (searchPos != null) next.setSelectionRange(searchPos, searchPos); }
+  }
+  renderBottom();
+  if (location.hash && !render.scrolled) {
+    render.scrolled = true;
+    const el = document.getElementById(location.hash.slice(1));
+    if (el) { el.setAttribute("open", ""); el.scrollIntoView({ block: "center" }); }
+  }
+  renderFooter();
   if (!schedOpen) renderSchedule();
 }
 
-document.addEventListener("change", (e) => { if (e.target.name === "sched") { schedChoice = e.target.value; renderSchedule(); } });
+function selectAndToggleModel(model, expand) {
+  selectedModel = model;
+  if (expand) {
+    if (expandedCands.has(model)) expandedCands.delete(model);
+    else expandedCands.add(model);
+  }
+  renderAnalytics();
+  renderCands();
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.name === "sched") { schedChoice = e.target.value; renderSchedule(); }
+});
 document.addEventListener("input", (e) => {
-  if (e.target.id === "schedCustom") { schedCustom = e.target.value; if (schedChoice !== "custom") { schedChoice = "custom"; renderSchedule(); $("#schedCustom").focus(); } }
-  if (e.target.id === "testInput") { testDraft = e.target.value; }
+  if (e.target.id === "schedCustom") {
+    schedCustom = e.target.value;
+    if (schedChoice !== "custom") { schedChoice = "custom"; renderSchedule(); $("#schedCustom")?.focus(); }
+  }
+  if (e.target.id === "testInput") { testDraft = e.target.value; if (testErr) { testErr = ""; renderTestPanel(); $("#testInput")?.focus(); } }
+  if (e.target.id === "candSearch") {
+    searchQuery = e.target.value;
+    const pos = e.target.selectionStart;
+    renderCands();
+    const next = $("#candSearch");
+    if (next) { next.focus(); if (pos != null) next.setSelectionRange(pos, pos); }
+  }
 });
 document.addEventListener("submit", async (e) => {
   if (e.target.id !== "testForm") return;
   e.preventDefault();
   const model = testDraft.trim();
-  if (!model) return;
-  busyLocal = true; render();
+  if (!model || /\s/.test(model)) {
+    testErr = T.test_err;
+    renderTestPanel();
+    $("#testInput")?.focus();
+    return;
+  }
+  testErr = "";
+  busyLocal = true; renderHeader(); renderTestPanel();
   try {
     await api("/api/test", "POST", { model });
     testOpen = false; testDraft = ""; renderTestPanel();
@@ -693,11 +1724,46 @@ document.addEventListener("submit", async (e) => {
   } catch (err) { toast(err.message, true); }
   busyLocal = false; load();
 });
+document.addEventListener("keydown", (e) => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.closest("[data-scatter-model]")) {
+    e.preventDefault();
+    const m = e.target.closest("[data-scatter-model]").dataset.scatterModel;
+    selectedModel = m; expandedCands.add(m);
+    renderAnalytics(); renderCands();
+  }
+});
 document.addEventListener("click", (e) => {
-  if (e.target.closest("#schedBtn")) { schedOpen = !schedOpen; schedChoice = null; renderSchedule(); if (schedOpen) $("#schedPanel").scrollIntoView({ behavior: "smooth", block: "center" }); return; }
-  if (e.target.closest("#schedCancel")) { schedOpen = false; schedChoice = null; return renderSchedule(); }
+  if (e.target.closest("#langBtn")) return setLang(LANG === "fr" ? "en" : "fr");
+  if (e.target.closest("#runBtn")) {
+    if ($("#runBtn").dataset.mode === "stop") return act("/api/cancel", T.t_cancel);
+    return act("/api/run", T.t_run);
+  }
+  if (e.target.closest("#testToggle") || e.target.closest("[data-open-test]")) {
+    testOpen = !testOpen; testErr = ""; renderTestPanel();
+    if (testOpen) { $("#testInput")?.focus(); $("#testPanel").scrollIntoView({ behavior: "smooth", block: "nearest" }); }
+    return;
+  }
+  if (e.target.closest("#testClose")) { testOpen = false; testErr = ""; return renderTestPanel(); }
+  if (e.target.closest("#schedBtn")) {
+    schedOpen = !schedOpen; schedChoice = null; renderSchedule();
+    if (schedOpen) $("#schedPanel").scrollIntoView({ behavior: "smooth", block: "center" });
+    return;
+  }
+  if (e.target.closest("#schedCancel") || e.target.closest("#schedClose")) { schedOpen = false; schedChoice = null; return renderSchedule(); }
   if (e.target.closest("#schedSave")) return saveSchedule();
-  if (e.target.closest("#testToggle")) { testOpen = !testOpen; renderTestPanel(); if (testOpen) $("#testInput")?.focus(); return; }
+
+  const vizBtn = e.target.closest("[data-viz]");
+  if (vizBtn) { vizMode = vizBtn.dataset.viz; return renderAnalytics(); }
+  const filterBtn = e.target.closest("[data-filter]");
+  if (filterBtn) { filterMode = filterBtn.dataset.filter; return renderCands(); }
+  const scatterPt = e.target.closest("[data-scatter-model]");
+  if (scatterPt) {
+    const m = scatterPt.dataset.scatterModel;
+    selectedModel = m; expandedCands.add(m);
+    renderAnalytics(); renderCands();
+    return;
+  }
+
   const actBtn = e.target.closest("[data-cancel],[data-unignore],[data-adopt],[data-ignore],[data-rollback]");
   if (actBtn) {
     if (actBtn.dataset.cancel) return act("/api/cancel", T.t_cancel);
@@ -709,15 +1775,13 @@ document.addEventListener("click", (e) => {
   }
   const candRow = e.target.closest("[data-toggle-cand]");
   if (candRow && !e.target.closest("a,button,input,label,select,textarea")) {
-    const m = candRow.dataset.toggleCand;
-    if (expandedCands.has(m)) expandedCands.delete(m); else expandedCands.add(m);
-    renderCands();
+    selectAndToggleModel(candRow.dataset.toggleCand, true);
   }
 });
-$("#sub").textContent = T.loading;
-$("#runBtn span").textContent = T.run;
-$("#runBtn").addEventListener("click", () => act("/api/run", T.t_run));
+
+window.addEventListener("resize", () => { if (data) renderHeader(); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+renderHeader();
 load();
 </script>
 </body>

@@ -251,28 +251,32 @@ def read_original(api, suite, filename):
 def run(model, suite, api, ctx):
     """Suite result contract, like any other suite."""
     texts = _texts(suite, api)
-    tokens = ns = 0
+    tokens = ns = ptokens = pns = 0
     tasks = {}
+    chat_extra = {"think": suite["think"]} if "think" in suite else {}
     for task in ("metadata", "ocr"):
         results = []
         for case in ctx[task]:
+            api._check_cancelled()
             started = time.monotonic()
             try:
                 if task == "metadata":
                     resp = api.chat(model, [{"role": "system", "content": texts["system"]},
                                             {"role": "user", "content": user_prompt(texts, case, ctx["vocab"])}],
-                                    512, SCHEMA)
+                                    512, SCHEMA, **chat_extra)
                     got = api.parse_json_reply((resp.get("message") or {}).get("content"))
                     score, notes = score_metadata(api, got, case["expected"])
                     failed = got is None
                 else:
                     image = base64.b64encode(read_original(api, suite, case["filename"])).decode()
-                    resp = api.chat(model, [{"role": "user", "content": texts["ocr"], "images": [image]}], 2048)
+                    resp = api.chat(model, [{"role": "user", "content": texts["ocr"], "images": [image]}], 2048, **chat_extra)
                     text = (resp.get("message") or {}).get("content") or ""
                     score = round(100 * api.text_similarity(text, case["expected"]), 1)
                     notes, failed = ([] if score >= 100 else [texts["sim"].format(score=score)]), not text.strip()
                 tokens += int(resp.get("eval_count") or 0)
                 ns += int(resp.get("eval_duration") or 0)
+                ptokens += int(resp.get("prompt_eval_count") or 0)
+                pns += int(resp.get("prompt_eval_duration") or 0)
             except (api.OllamaError, RuntimeError) as exc:
                 score, notes, failed = 0.0, [f"error: {str(exc)[:160]}"], True
             results.append({"id": case["id"], "score": score, "notes": notes, "failed": failed,
@@ -283,4 +287,5 @@ def run(model, suite, api, ctx):
         return {"skipped": texts["no_docs"]}
     return {"app": "paperless", "model": model, "tasks": tasks,
             "eval_tokens_per_s": round(tokens / (ns / 1e9), 1) if ns else None,
+            "prompt_tokens_per_s": round(ptokens / (pns / 1e9), 1) if pns else None,
             "cases_hash": ctx.get("hash")}

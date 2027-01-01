@@ -123,7 +123,12 @@ def _site_pages(fetch, notes):
             yield chunk
 
 
-_HF_PARAMS = re.compile(r"(?<![a-z0-9])(\d+(?:\.\d+)?)b(?![a-z])", re.I)
+_HF_MOE_PARAMS = re.compile(r"(?<![a-z0-9])(\d+)x(\d+(?:\.\d+)?)b(?![a-z])", re.I)
+_HF_PARAMS = re.compile(r"(?<![a-z0-9])(?:[ea])?(\d+(?:\.\d+)?)b(?![a-z])", re.I)
+_HF_QUANT_RE = re.compile(
+    r"(?<![a-z0-9])((?:ud-)?(?:[it]?q[1-8](?:_[01k](?:_[a-z0-9]+)?)?|mxfp4(?:_[a-z0-9]+)?))(?![a-z0-9]|_[a-z])",
+    re.I,
+)
 
 _HF_SKIP_PIPELINES = {
     "feature-extraction", "sentence-similarity", "text-to-image", "text-to-video", "text-to-speech",
@@ -131,17 +136,29 @@ _HF_SKIP_PIPELINES = {
     "zero-shot-classification", "text-classification", "token-classification", "fill-mask",
 }
 
+_HF_TRUSTED_OWNERS = {
+    "unsloth", "ggml-org", "bartowski", "lmstudio-community", "mradermacher",
+    "qwen", "mistralai", "google", "meta-llama", "microsoft", "nvidia", "zai-org",
+    "liquidai", "allenai", "deepseek-ai", "openbmb", "minimaxai", "moonshotai",
+}
+
+_HF_BASE_REPO = re.compile(r"(?:^|[-_])(?:base|pt)(?:[-_.]gguf)?$", re.I)
+_HF_INSTRUCT_REPO = re.compile(r"(?:^|[-_])(?:it|instruct|chat)(?:[-_.]|$)", re.I)
+
 
 def _hf_repo_params(repo_name):
-    matches = [float(m) for m in _HF_PARAMS.findall(repo_name)]
-    return max(matches) if matches else None
+    moe = [float(a) * float(b) * 0.75 for a, b in _HF_MOE_PARAMS.findall(repo_name)]
+    dense = [float(m) for m in _HF_PARAMS.findall(repo_name)]
+    vals = moe + dense
+    return max(vals) if vals else None
 
 
-def _hf_list(fetch, notes, sort, limit, pipeline=None):
-    """One Hugging Face model list (GGUF, optional pipeline), or []."""
+def _hf_list(fetch, notes, sort, limit, pipeline=None, author=None):
+    """One Hugging Face model list (GGUF, optional pipeline/author), or []."""
     d = CFG["discovery"]
-    q_pipe = f"&pipeline_tag={pipeline}" if pipeline else ""
-    url = (f"{d['hf_api']}/api/models?library=gguf{q_pipe}&sort={sort}&direction=-1"
+    q_pipe = f"&pipeline_tag={urllib.parse.quote(pipeline)}" if pipeline else ""
+    q_auth = f"&author={urllib.parse.quote(author)}" if author else ""
+    url = (f"{d['hf_api']}/api/models?library=gguf{q_pipe}{q_auth}&sort={sort}&direction=-1"
            f"&limit={limit}&expand%5B%5D=downloads&expand%5B%5D=tags&expand%5B%5D=siblings"
            f"&expand%5B%5D=pipeline_tag")
     status, _h, body = fetch(url)
@@ -165,40 +182,55 @@ def hf_quants(item):
     if not files:
         return None, None
     ggufs = [f.lower() for f in files if f.lower().endswith(".gguf")]
-    model_ggufs = [f for f in ggufs if "mmproj" not in f]
+    is_proj = lambda f: "mmproj" in f or "projector" in f
+    model_ggufs = [f for f in ggufs if not is_proj(f)]
+    has_proj = any(is_proj(f) for f in ggufs)
     quants = [q for q in CFG["discovery"]["hf_quants"]
-              if any(re.search(r"(?<![a-z0-9])" + re.escape(q.lower()) + r"(?![a-z0-9]|_[a-z])", f)
+              if any(re.search((r"(?<![a-z0-9])" if q.lower().startswith("ud-") else r"(?<![a-z0-9])(?<!ud-)")
+                               + re.escape(q.lower()) + r"(?![a-z0-9]|_[a-z])", f)
                      for f in model_ggufs)]
-    return quants, any("mmproj" in f for f in ggufs)
+    if not quants:
+        seen_q = {}
+        for f in model_ggufs:
+            for m in _HF_QUANT_RE.findall(f):
+                q = m.upper()
+                seen_q.setdefault(q, q)
+        quants = sorted(seen_q, key=lambda q: (-_quant_min_gb_per_b(q), q))
+    return quants, has_proj
 
 
 def hf_families(fetch, notes):
     """GGUF repositories on Hugging Face that Ollama can run: the most
-    downloaded and the trending ones (new models have few downloads yet),
-    up to 3 uploaders per base model, with a vision projector when vision is required."""
+    downloaded, trending ones, and fresh releases from trusted quantizers
+    (new models have few downloads yet), up to 3 uploaders per base model
+    (trusted owners first), with a vision projector when vision is required."""
     d = CFG["discovery"]
     if not d["hf_search"]:
         return []
     vision = "vision" in d["required_capabilities"]
     n = int(d["hf_search"]) * 3
     if vision:
-        specs = [("image-text-to-text", "downloads", False, False),
-                 ("image-text-to-text", "trendingScore", True, False),
-                 ("any-to-any", "downloads", False, False),
-                 ("any-to-any", "trendingScore", True, False),
-                 (None, "trendingScore", True, True)]
+        specs = [("image-text-to-text", "downloads", False, False, None),
+                 ("image-text-to-text", "trendingScore", True, False, None),
+                 ("any-to-any", "downloads", False, False, None),
+                 ("any-to-any", "trendingScore", True, False, None),
+                 (None, "downloads", False, True, None),
+                 (None, "trendingScore", True, True, None)]
     else:
-        specs = [("text-generation", "downloads", False, False),
-                 ("text-generation", "trendingScore", True, False),
-                 ("image-text-to-text", "downloads", False, False),
-                 ("image-text-to-text", "trendingScore", True, False),
-                 ("any-to-any", "downloads", False, False),
-                 ("any-to-any", "trendingScore", True, False)]
+        specs = [("text-generation", "downloads", False, False, None),
+                 ("text-generation", "trendingScore", True, False, None),
+                 ("image-text-to-text", "downloads", False, False, None),
+                 ("image-text-to-text", "trendingScore", True, False, None),
+                 ("any-to-any", "downloads", False, False, None),
+                 ("any-to-any", "trendingScore", True, False, None)]
+    for auth in d.get("hf_authors") or []:
+        specs.append((None, "lastModified", True, vision, auth))
 
     def run_spec(spec):
-        pipe, sort, is_trending, require_proj = spec
+        pipe, sort, is_trending, require_proj, author = spec
         local_notes = []
-        items = _hf_list(fetch, local_notes, sort, n, pipe)
+        limit = min(n, 40) if author else n
+        items = _hf_list(fetch, local_notes, sort, limit, pipeline=pipe, author=author)
         if not is_trending:
             items = [i for i in items if (i.get("downloads") or 0) >= d["hf_min_downloads"]]
         return [(i, is_trending, require_proj) for i in items], local_notes
@@ -231,14 +263,14 @@ def hf_families(fetch, notes):
         pipe = str(item.get("pipeline_tag") or "").lower()
         if pipe in _HF_SKIP_PIPELINES or "embed" in repo.lower() or "rerank" in repo.lower():
             continue
+        repo_name = repo.split("/", 1)[1]
+        if _HF_BASE_REPO.search(repo_name) and not _HF_INSTRUCT_REPO.search(repo_name):
+            continue
         tags = [str(t) for t in item.get("tags") or []]
         base = next((t.split(":")[-1] for t in tags if t.startswith("base_model:")), None) \
-            or re.sub(r"[-_.]gguf$", "", repo.split("/")[1], flags=re.I)
+            or re.sub(r"[-_.]gguf$", "", repo_name, flags=re.I)
         base = base.lower()
         if base_counts.get(base, 0) >= 3:
-            continue
-        params = _hf_repo_params(repo.split("/")[1])
-        if params and params * min_bpp > d["vram_budget_gb"] + offload_gb(repo):
             continue
         quants, projector = hf_quants(item)
         if quants is not None:     # files known: no request for what Ollama could not use
@@ -248,13 +280,30 @@ def hf_families(fetch, notes):
             continue
         if require_proj and not projector:
             continue
+        params = _hf_repo_params(repo_name)
+        repo_min_bpp = min((_quant_min_gb_per_b(q) for q in quants), default=min_bpp) if quants else min_bpp
+        if params and params * repo_min_bpp > d["vram_budget_gb"] + offload_gb(repo):
+            continue
         base_counts[base] = base_counts.get(base, 0) + 1
         caps = ["vision"] if (vision or projector or pipe in ("image-text-to-text", "any-to-any")) else []
         out.append({"name": f"hf.co/{repo}", "caps": caps, "sizes": [],
                     "pulls": item.get("downloads"), "source": "huggingface", "quants": quants, "base": base})
         if len(base_counts) >= d["hf_search"]:
             break
-    return out
+    # Keep each base's first-seen rank position while preferring trusted uploaders for that base.
+    base_order, by_base = [], {}
+    for entry in out:
+        b = entry["base"]
+        if b not in by_base:
+            base_order.append(b)
+            by_base[b] = []
+        by_base[b].append(entry)
+    ordered = []
+    for b in base_order:
+        group = by_base[b]
+        group.sort(key=lambda e: e["name"].split("/", 2)[1].lower() not in _HF_TRUSTED_OWNERS)
+        ordered.extend(group)
+    return ordered
 
 
 def discover_families(fetch=None):
@@ -362,6 +411,29 @@ def registry_tags(name, fetch=None):
 _TAG_UNSUPPORTED = re.compile(r"(nvfp4|fp8|mlx|fp32|-text\b|-base\b|(?:^|[-_])cloud\b)", re.I)
 
 
+_FAM_VER = re.compile(r"^([a-z][a-z0-9_-]*?)(\d+)(?:\.(\d+))?(-[a-z][a-z0-9_-]*)?$", re.I)
+
+
+def successor_families(family):
+    """Speculative next-generation family names derived from the incumbent family."""
+    if not family or "/" in family:
+        return []
+    m = _FAM_VER.fullmatch(family.strip())
+    if not m:
+        return []
+    prefix, maj_s, min_s, suffix = m[1], m[2], m[3], m[4] or ""
+    maj = int(maj_s)
+    out = []
+    if min_s is not None:
+        minor = int(min_s)
+        out.extend([f"{prefix}{maj}.{minor + 1}{suffix}", f"{prefix}{maj + 1}{suffix}"])
+    else:
+        out.extend([f"{prefix}{maj + 1}{suffix}", f"{prefix}{maj}.5{suffix}"])
+    if suffix:
+        out.append(f"{prefix}{maj + 1}")
+    return [x for x in dict.fromkeys(out) if x != family]
+
+
 def _quant_min_gb_per_b(tag):
     t = tag.lower()
     if "fp16" in t or "bf16" in t:
@@ -372,13 +444,17 @@ def _quant_min_gb_per_b(tag):
         return 0.72
     if re.search(r"(?<![a-z0-9])(ud-)?q5", t):
         return 0.60
+    if "mxfp4" in t:
+        return 0.55
     if re.search(r"(?<![a-z0-9])(ud-|i)?q4", t):
         return 0.45
     if re.search(r"(?<![a-z0-9])(ud-|i)?q3", t):
         return 0.33
-    if re.search(r"(?<![a-z0-9])(ud-|i)?q2", t):
+    if re.search(r"(?<![a-z0-9])(ud-|t|i)?q2", t):
         return 0.22
-    return 0.30
+    if re.search(r"(?<![a-z0-9])(ud-|t|i)q1", t):
+        return 0.20
+    return 0.22
 
 
 _MOE = re.compile(r"(?<![a-z0-9])(?:a\d+(?:\.\d+)?b|\d+x\d+(?:\.\d+)?b)(?![a-z0-9])", re.I)
@@ -392,18 +468,19 @@ def offload_gb(model):
 
 
 def is_moe_tag(tag):
-    return bool(re.match(r"^\d+x\d+(?:\.\d+)?b", tag, re.I))
+    return bool(re.search(r"(?:^|[-_])\d+x\d+(?:\.\d+)?b(?:$|[-_])", tag, re.I))
 
 
 def size_rank(tag):
     t = tag.lower()
-    m = re.match(r"^(\d+)x(\d+(?:\.\d+)?)b", t)
+    m = re.search(r"(?:^|[-_])(\d+)x(\d+(?:\.\d+)?)b(?:$|[-_])", t)
     if m:
         return float(m[1]) * float(m[2])
-    m = re.match(r"^[ea]?(\d+(?:\.\d+)?)b", t)
-    if m:
-        return float(m[1])
-    m = re.match(r"^(\d+(?:\.\d+)?)m(?:$|[-_])", t)
+    bmatches = re.findall(r"(?:^|[-_])([ea]?)(\d+(?:\.\d+)?)b(?:$|[-_])", t)
+    if bmatches:
+        non_active = [float(num) for pfx, num in bmatches if pfx != "a"]
+        return non_active[0] if non_active else float(bmatches[0][1])
+    m = re.search(r"(?:^|[-_])(\d+(?:\.\d+)?)m(?:$|[-_])", t)
     if m:
         return float(m[1]) / 1000.0
     return 0.0
@@ -416,7 +493,10 @@ def size_bucket(tag):
         return (0.0, t)
     if is_moe_tag(t):
         return (r, "moe")
-    m = re.match(r"^([ea])\d", t)
+    ma = re.search(r"(?:^|[-_])(a\d+(?:\.\d+)?b)(?:$|[-_])", t)
+    if ma and not re.match(r"^a\d+(?:\.\d+)?b(?:$|[-_])", t):
+        return (r, ma[1])
+    m = re.search(r"(?:^|[-_])([ea])\d+(?:\.\d+)?b(?:$|[-_])", t)
     return (r, m[1] if m else "")
 
 
@@ -425,15 +505,17 @@ def plausible_tags(tags, budget_gb=None):
     budget_gb = CFG["discovery"]["vram_budget_gb"] if budget_gb is None else budget_gb
     valid = [t for t in tags if not _TAG_UNSUPPORTED.search(t)]
     keep = [t for t in valid if t != "latest"
-            and re.match(r"^(?:[ea]?\d+(?:\.\d+)?[bm]|\d+x\d+(?:\.\d+)?b)(?:$|[-_])", t, re.I)
-            and (is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= budget_gb + offload_gb(t))]
+            and (re.match(r"^(?:mini|nano|small|flash|lite|tiny|edge|air|fast|bolt|lightning|scout|vision|vl)(?:$|[-_])", t, re.I)
+                 or (size_rank(t) > 0
+                     and (is_moe_tag(t) or size_rank(t) * _quant_min_gb_per_b(t) <= budget_gb + offload_gb(t))))]
     return (keep or valid)[:80]
 
 
 def probe_tags(name, sizes, manifest_fn):
     """Existing tags guessed from the sizes when the tag list is unknown: the
     bare size first, its variants only if it exists."""
-    sizes = [s for s in sizes if re.fullmatch(r"[ea]?\d+(?:\.\d+)?[bm]|\d+x\d+(?:\.\d+)?b", s, re.I)] \
+    sizes = [s for s in sizes
+             if re.fullmatch(r"[ea]?\d+(?:\.\d+)?[bm](?:-a\d+(?:\.\d+)?[bm])?|\d+x\d+(?:\.\d+)?b|mini|nano|small|flash|lite|tiny|edge", s, re.I)] \
         or CFG["discovery"]["size_tags"]
     for size in sizes:
         if not manifest_fn(name, size):
@@ -605,6 +687,39 @@ def skip_reason(state, case_hash, model, digest, size):
     return "previous" if (prev and prev.get("suites")) else None
 
 
+def _order_picked(picked):
+    """Sort candidates by (tier, nth), keeping priority items (rank < 0) first
+    and interleaving curated vs automatically discovered sources at 2:1."""
+    groups = {}
+    for cand in picked:
+        groups.setdefault((cand["tier"], cand.get("nth", 0)), []).append(cand)
+    out = []
+    for key in sorted(groups):
+        grp = groups[key]
+        priority = sorted((c for c in grp if c["rank"] < 0), key=lambda c: (c["rank"], -c["size"]))
+        curated = sorted(
+            (c for c in grp if c["rank"] >= 0 and c["source"] not in ("ollama.com", "huggingface")),
+            key=lambda c: (c["rank"], -c["size"]),
+        )
+        auto = sorted(
+            (c for c in grp if c["rank"] >= 0 and c["source"] in ("ollama.com", "huggingface")),
+            key=lambda c: (c["rank"], -c["size"]),
+        )
+        interleaved = []
+        ci = ai = 0
+        while ci < len(curated) or ai < len(auto):
+            for _step in range(2):
+                if ci < len(curated):
+                    interleaved.append(curated[ci])
+                    ci += 1
+            if ai < len(auto):
+                interleaved.append(auto[ai])
+                ai += 1
+        out.extend(priority)
+        out.extend(interleaved)
+    return out
+
+
 def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=None, extras=None, installed=None):
     """This run's candidates, and what was seen on the way.
 
@@ -644,13 +759,20 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
 
     families, notes = discover_families(fetch)
     inc_family = docker_env.split_ref(docker_env.full_name(incumbent))[0]
-    if inc_family not in {f["name"] for f in families}:
+    known_names = {f["name"] for f in families}
+    if inc_family not in known_names:
         families.append({"name": inc_family, "caps": [], "sizes": [], "rank": 400, "source": "current family"})
+        known_names.add(inc_family)
+    for i, succ in enumerate(successor_families(inc_family)):
+        if succ not in known_names:
+            families.append({"name": succ, "caps": [], "sizes": [], "rank": -0.2 + i * 0.01, "source": "successor"})
+            known_names.add(succ)
     ordered_fams = sorted(families, key=lambda f: (f["name"] != inc_family, f["rank"]))
+    has_auto_fams = any(f.get("source") in ("ollama.com", "huggingface") for f in ordered_fams)
     wanted_non_hf = [f for f in ordered_fams if wants_family(f) and f.get("source") != "huggingface"]
     reg_cache = {}
     if conc > 1 and len(wanted_non_hf) > 1:
-        prefetch = wanted_non_hf[:max(limit * 3, 20)]
+        prefetch = wanted_non_hf[:max(limit * 4, len(d["families"]) + 20)]
         with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
             for fam, status in zip(prefetch, pool.map(lambda f: _registry_tags_status(f["name"], fetch), prefetch)):
                 reg_cache[fam["name"]] = status
@@ -659,8 +781,14 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
     _ctx_gb, headroom = _vram_headroom_gb()
     with concurrent.futures.ThreadPoolExecutor(max_workers=conc) as pool:
         for fam in ordered_fams:
-            if len({c["family"] for c in picked}) >= 3 * limit:  # enough different models to choose from
+            curated_fams = {c["family"] for c in picked if c["tier"] == 0 and c["source"] not in ("ollama.com", "huggingface")}
+            auto_fams = {c["family"] for c in picked if c["tier"] == 0 and c["source"] in ("ollama.com", "huggingface")}
+            if len(auto_fams) >= 2 * limit:
                 break
+            if not has_auto_fams and len(curated_fams) >= 3 * limit:
+                break
+            if fam.get("source") == "curated" and len(curated_fams) >= 2 * limit:
+                continue
             if not wants_family(fam):
                 continue
             is_hf = fam.get("source") == "huggingface"
@@ -739,7 +867,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                                 break
                         continue
                     bkey = size_bucket(tag)
-                    if bkey not in found or size > found[bkey]["size"]:
+                    if bkey not in found or (entry["tier"], -entry["size"]) < (found[bkey]["tier"], -found[bkey]["size"]):
                         found[bkey] = entry
                     if is_hf:
                         if fam.get("base"):
@@ -750,7 +878,7 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                     break
             for nth, key in enumerate(sorted(found, reverse=True)[:d["per_family"]]):
                 picked.append(dict(found[key], nth=nth))
-            if not found and len(seen) == seen_before:     # say why the family gave nothing
+            if not found and len(seen) == seen_before and (exists or fam.get("source") != "successor"):
                 why = (_("skip.no_fit", gb=fmt(min(d["vram_budget_gb"] - headroom, d["max_download_gb"])))
                        if exists else _("skip.no_tag"))
                 seen.append({"model": fam["name"], "family": fam["name"], "source": fam["source"], "skip": why})
@@ -786,8 +914,9 @@ def discover(state, case_hash, incumbent, fetch=None, manifest_fn=None, limit=No
                 seen.append(dict(entry, skip=skip))
             else:
                 picked.append(entry)
-        # Different models first: every family's biggest size before second sizes.
-        picked.sort(key=lambda c: (c["tier"], c.get("nth", 0), c["rank"], -c["size"]))
+        # Different models first: every family's biggest size before second sizes,
+        # interleaving curated and automatically discovered sources (2:1).
+        picked = _order_picked(picked)
         # Too new for this Ollama: known before pulling, the next ones take the slot.
         have, out, picked_digests = state.get("ollama_version"), [], {}
         reqs = {}

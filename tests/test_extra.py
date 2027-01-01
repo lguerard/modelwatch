@@ -409,6 +409,7 @@ class ModelwatchExtraTests(unittest.TestCase):
                 [{"model": "cancel:1b", "family": "cancel", "digest": "d-x", "size": 100, "rank": 0, "source": "x", "caps": [], "tier": 0}],
                 [], []))
             self.assertEqual(rep4["status"], "cancelled")
+            self.assertIn("cancel:1b", deleted)
             self.assertFalse(state._cancel_event.is_set())
         finally:
             for k, v in orig_o.items():
@@ -601,6 +602,166 @@ class ModelwatchExtraTests(unittest.TestCase):
                          datetime(2026, 3, 1, 16, 0))
         with self.assertRaises(ValueError):
             config.parse_schedule("every 5h")
+        # 30-day month: day 31 skips April to May 31
+        self.assertEqual(config.next_run_after(slots_31, datetime(2026, 4, 1, 5, 0)),
+                         datetime(2026, 5, 31, 4, 0))
+        # Leap day 29 Feb 2028 matches; non-leap Feb 2026 returns None within 63-day horizon
+        slots_29 = config.parse_schedule("29 04:00")
+        self.assertEqual(config.next_run_after(slots_29, datetime(2028, 2, 1, 5, 0)),
+                         datetime(2028, 2, 29, 4, 0))
+        self.assertEqual(config.next_run_after(slots_29, datetime(2026, 2, 1, 5, 0)),
+                         datetime(2026, 3, 29, 4, 0))
+
+    def test_discovery_upgrades(self):
+        # 1) tier=0 untested variant beats larger tier=1 evaluated variant in the same size_bucket
+        st_tier = {
+            "ignored": {}, "intrinsic": {},
+            "results": {"fam:8b-old@d-old": {"case_hash": "old", "suites": {"s": {}}}},
+        }
+        pages = {"https://ollama.com/library/fam/tags": '<a href="/library/fam:8b-old"></a><a href="/library/fam:8b-new"></a>'}
+
+        def fetch_t(url):
+            return (200, {}, pages[url].encode()) if url in pages else (404, {}, b"")
+
+        def man_t(name, tag):
+            if name == "fam" and tag == "8b-old":
+                return ("d-old", int(6.5 * config.GIB))
+            if name == "fam" and tag == "8b-new":
+                return ("d-new", int(5.5 * config.GIB))
+            return None
+
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"families": ["fam"], "search_pages": [], "hf_search": 0, "per_family": 1},
+        }, environ={}))
+        picked, _seen, _notes = discovery.discover(st_tier, "new-hash", "inc:1b", fetch_t, man_t, limit=2)
+        self.assertEqual([c["model"] for c in picked], ["fam:8b-new"])
+        self.assertEqual(picked[0]["tier"], 0)
+
+        # 2) Early break ignores tier=1 families so fresh tier=0 families are still discovered
+        st_many = {
+            "ignored": {}, "intrinsic": {},
+            "results": {f"old{i}:4b@d-old{i}": {"case_hash": "h0", "suites": {"s": {}}} for i in range(4)},
+        }
+        fams = [f"old{i}" for i in range(4)] + ["fresh"]
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"families": fams, "search_pages": [], "hf_search": 0, "per_family": 1},
+        }, environ={}))
+
+        def fetch_many(url):
+            for nm in fams:
+                if url.endswith(f"/library/{nm}/tags"):
+                    return 200, {}, f'<a href="/library/{nm}:4b"></a>'.encode()
+            return 404, {}, b""
+
+        def man_many(name, tag):
+            return (f"d-{name}", int(4.0 * config.GIB)) if tag == "4b" else None
+
+        picked_m, _s, _n = discovery.discover(st_many, "h1", "inc:1b", fetch_many, man_many, limit=1)
+        self.assertEqual([c["model"] for c in picked_m], ["fresh:4b"])
+
+        # 3) hf_families: untagged/text-gen popular repo with mmproj, base repo skipped,
+        #    UD-IQ2_M / TQ1_0 recognized, trusted owner placed first for same base_model
+        def sib(*names):
+            return [{"rfilename": x} for x in names]
+
+        hf_dl = [
+            {"id": "random/foo-12B-GGUF", "downloads": 9000, "pipeline_tag": "text-generation",
+             "tags": ["base_model:org/foo-12B-it"], "siblings": sib("foo-12B-Q4_K_M.gguf", "mmproj-f16.gguf")},
+            {"id": "unsloth/foo-12B-GGUF", "downloads": 8000, "pipeline_tag": "text-generation",
+             "tags": ["base_model:org/foo-12B-it"], "siblings": sib("foo-12B-UD-IQ2_M.gguf", "mmproj-f16.gguf")},
+            {"id": "unsloth/raw-8B-base-GGUF", "downloads": 9500, "pipeline_tag": "image-text-to-text",
+             "tags": [], "siblings": sib("raw-8B-base-Q4_K_M.gguf", "mmproj-f16.gguf")},
+            {"id": "unsloth/tri-24B-GGUF", "downloads": 7000, "pipeline_tag": "image-text-to-text",
+             "tags": [], "siblings": sib("tri-24B-TQ1_0.gguf", "mmproj-f16.gguf")},
+        ]
+
+        def fetch_hf(url):
+            if "sort=downloads" in url and "pipeline_tag=" not in url:
+                return 200, {}, json.dumps(hf_dl).encode()
+            return 200, {}, b"[]"
+
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"hf_search": 10, "hf_min_downloads": 1000, "required_capabilities": ["completion", "vision"]},
+        }, environ={}))
+        hf_out = discovery.hf_families(fetch_hf, [])
+        names = [e["name"] for e in hf_out]
+        self.assertNotIn("hf.co/unsloth/raw-8B-base-GGUF", names)
+        self.assertIn("hf.co/unsloth/tri-24B-GGUF", names)
+        foo_entries = [e for e in hf_out if e["base"] == "org/foo-12b-it"]
+        self.assertEqual([e["name"] for e in foo_entries],
+                         ["hf.co/unsloth/foo-12B-GGUF", "hf.co/random/foo-12B-GGUF"])
+        self.assertEqual(foo_entries[0]["quants"], ["UD-IQ2_M"])
+        tri_entry = next(e for e in hf_out if e["name"] == "hf.co/unsloth/tri-24B-GGUF")
+        self.assertEqual(tri_entry["quants"], ["TQ1_0"])
+
+    def test_tool_call_text_fallback_scores_zero_not_failed(self):
+        tools_def = [{"type": "function", "function": {"name": "search", "parameters": {"type": "object"}}}]
+        suite_cfg = {
+            "name": "agent", "type": "cases",
+            "cases": [{
+                "id": "tc1", "task": "tools", "prompt": "find tea",
+                "tools": tools_def, "scorer": "tool_call", "expect": "search",
+            }],
+        }
+        config.configure(config.build_config({"state_file": self.state_file, "suites": [suite_cfg]}, environ={}))
+        suite = config.suite_list()[0]
+        ctx = suites.prepare_suite(suite, "inc:1b")
+        orig_chat = ollama.chat
+        try:
+            ollama.chat = lambda *_a, **_k: {"message": {"content": "I cannot call tools."}}
+            inc_suite = suites.run_suite(suite, "inc:1b", ctx)
+            self.assertEqual(inc_suite["tasks"]["tools"]["score"], 0.0)
+            self.assertEqual(inc_suite["tasks"]["tools"]["failed"], 0)
+            ollama.chat = lambda *_a, **_k: {"message": {"content": "", "tool_calls": [{"function": {"name": "search", "arguments": {}}}]}}
+            cand_suite = suites.run_suite(suite, "cand:2b", ctx)
+            inc_res = {"model": "inc:1b", "suites": {"agent": inc_suite}}
+            cand_res = {"model": "cand:2b", "suites": {"agent": cand_suite}}
+            self.assertEqual(engine.compare(inc_res, cand_res)["delta"], 100.0)
+        finally:
+            ollama.chat = orig_chat
+
+    def test_paperless_ocr_prompt_tps_and_cancel(self):
+        s_pl = config.build_config({
+            "state_file": self.state_file,
+            "suites": [{"name": "paperless", "type": "paperless", "think": "low"}],
+        }, environ={})["suites"][0]
+        mod = suites.plugin_module(s_pl)
+        api = suites.plugin_api()
+        ctx = {
+            "metadata": [],
+            "ocr": [{"id": "ocr-1", "filename": "scan.png", "mime": "image/png", "expected": "Facture EDF 45,20"}],
+            "vocab": {}, "hash": "h-pl",
+        }
+        calls = []
+        orig_read = mod.read_original
+        orig_chat = ollama.chat
+        try:
+            mod.read_original = lambda *_a: b"\x89PNGfake"
+
+            def fake_chat(model, messages, num_predict, schema=None, timeout=600, options=None, think=None, tools=None):
+                calls.append(think)
+                return {
+                    "message": {"content": "Facture EDF 45,20"},
+                    "eval_count": 20, "eval_duration": 1_000_000_000,
+                    "prompt_eval_count": 100, "prompt_eval_duration": 500_000_000,
+                }
+
+            ollama.chat = fake_chat
+            res = mod.run("cand:2b", s_pl, api, ctx)
+            self.assertEqual(calls, ["low"])
+            self.assertEqual(res["tasks"]["ocr"]["score"], 100.0)
+            self.assertEqual(res["prompt_tokens_per_s"], 200.0)
+
+            state._cancel_event.set()
+            with self.assertRaises(ollama.CancelledError):
+                mod.run("cand:2b", s_pl, api, ctx)
+        finally:
+            state._cancel_event.clear()
+            mod.read_original = orig_read
+            ollama.chat = orig_chat
 
     def test_cases_suite_tool_call_and_think_passthrough(self):
         tools_def = [{"type": "function", "function": {"name": "search", "parameters": {"type": "object"}}}]
@@ -638,6 +799,175 @@ class ModelwatchExtraTests(unittest.TestCase):
             self.assertIn("avg_seconds", res["tasks"]["tools"])
         finally:
             ollama.chat = orig_chat
+
+
+    def test_future_proof_discovery(self):
+        def sib(*names):
+            return [{"rfilename": x} for x in names]
+
+        # 1) hf_quants dynamic fallback, preference order, F32-only rejection, projector detection
+        self.assertEqual(
+            discovery.hf_quants({"siblings": sib("m-Q8_0.gguf", "mmproj-Q4_0.gguf", "m-Q6_K_L.gguf")}),
+            (["Q8_0"], True),
+        )
+        self.assertEqual(
+            discovery.hf_quants({"siblings": sib("m-MXFP4_MOE.gguf", "m-Q4_K_XL.gguf", "projector-f16.gguf")}),
+            (["MXFP4_MOE", "Q4_K_XL"], True),
+        )
+        self.assertEqual(
+            discovery.hf_quants({"siblings": sib("m-F32.gguf", "mmproj-f16.gguf")}),
+            ([], True),
+        )
+
+        # 2) hf_authors queries author=<owner>&sort=lastModified&library=gguf, picks up day-0 low-download GGUF
+        #    with mmproj/projector, skips no-projector when vision is required;
+        #    per-repo quant-aware VRAM check skips 32B Q4-only and 8x22B MoE, keeps 24B TQ1_0
+        hf_seen_urls = []
+        author_items = {
+            "unsloth": [
+                {"id": "unsloth/day0-9B-GGUF", "downloads": 5, "pipeline_tag": "image-text-to-text",
+                 "tags": [], "siblings": sib("day0-9B-Q4_K_M.gguf", "projector-f16.gguf")},
+                {"id": "unsloth/noproj-8B-GGUF", "downloads": 5, "pipeline_tag": "image-text-to-text",
+                 "tags": [], "siblings": sib("noproj-8B-Q4_K_M.gguf")},
+                {"id": "unsloth/big-32B-GGUF", "downloads": 5000, "pipeline_tag": "image-text-to-text",
+                 "tags": [], "siblings": sib("big-32B-Q4_K_M.gguf", "mmproj-f16.gguf")},
+                {"id": "unsloth/huge-8x22B-GGUF", "downloads": 5000, "pipeline_tag": "image-text-to-text",
+                 "tags": [], "siblings": sib("huge-8x22B-TQ1_0.gguf", "mmproj-f16.gguf")},
+                {"id": "unsloth/compact-24B-GGUF", "downloads": 10, "pipeline_tag": "image-text-to-text",
+                 "tags": [], "siblings": sib("compact-24B-TQ1_0.gguf", "mmproj-f16.gguf")},
+            ],
+        }
+
+        def fetch_hf_fp(url):
+            hf_seen_urls.append(url)
+            for auth, rows in author_items.items():
+                if f"author={auth}" in url and "sort=lastModified" in url and "library=gguf" in url:
+                    return 200, {}, json.dumps(rows).encode()
+            return 200, {}, b"[]"
+
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"hf_search": 10, "hf_min_downloads": 1000, "hf_authors": ["unsloth"],
+                          "required_capabilities": ["completion", "vision"], "vram_budget_gb": 9.5},
+        }, environ={}))
+        hf_out = discovery.hf_families(fetch_hf_fp, [])
+        self.assertTrue(any("author=unsloth" in u and "sort=lastModified" in u and "library=gguf" in u
+                            for u in hf_seen_urls))
+        hf_names = [e["name"] for e in hf_out]
+        self.assertIn("hf.co/unsloth/day0-9B-GGUF", hf_names)
+        self.assertIn("hf.co/unsloth/compact-24B-GGUF", hf_names)
+        self.assertNotIn("hf.co/unsloth/noproj-8B-GGUF", hf_names)
+        self.assertNotIn("hf.co/unsloth/big-32B-GGUF", hf_names)
+        self.assertNotIn("hf.co/unsloth/huge-8x22B-GGUF", hf_names)
+
+        # 3) successor_families probes next-gen versions without cluttering seen when absent
+        self.assertEqual(discovery.successor_families("gemma4"), ["gemma5", "gemma4.5"])
+        self.assertEqual(discovery.successor_families("qwen3.5"), ["qwen3.6", "qwen4"])
+        self.assertEqual(discovery.successor_families("llama3.2-vision"),
+                         ["llama3.3-vision", "llama4-vision", "llama4"])
+
+        def fetch_succ(url):
+            if url.endswith("/library/qwen3.6/tags"):
+                return 200, {}, b'<a href="/library/qwen3.6:9b"></a>'
+            return 404, {}, b""
+
+        def man_succ(name, tag):
+            if (name, tag) == ("qwen3.6", "9b"):
+                return ("d-q36-9b", int(6.0 * config.GIB))
+            return None
+
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"families": [], "search_pages": [], "hf_search": 0, "per_family": 1},
+        }, environ={}))
+        st_empty = {"ignored": {}, "intrinsic": {}, "results": {}}
+        picked_s, seen_s, _n = discovery.discover(st_empty, "h1", "qwen3.5:14b", fetch_succ, man_succ, limit=3)
+        self.assertEqual([c["model"] for c in picked_s], ["qwen3.6:9b"])
+        self.assertEqual(picked_s[0]["source"], "successor")
+        self.assertFalse(any(s["model"] == "qwen4" for s in seen_s))
+
+        # 4) Prefixed & MoE tag parsing
+        self.assertEqual(discovery.size_rank("vl-7b-q4_K_M"), 7.0)
+        self.assertNotEqual(discovery.size_bucket("26b-a4b"), discovery.size_bucket("26b"))
+        self.assertEqual(discovery.plausible_tags(["latest", "vl-7b", "bolt", "70b"]), ["vl-7b", "bolt"])
+
+        # 5) Non-starving early break & 2:1 curated/auto interleaving
+        cur_fams = [f"cur{i}" for i in range(6)]
+        pages_il = {
+            "https://ollama.com/search?c=vision&o=newest": (
+                '<li x-test-model><a href="/library/auto_ol"></a><span x-test-capability>vision</span><span x-test-pull-count>50K</span></li>'
+            ),
+        }
+        for nm in cur_fams + ["auto_ol"]:
+            pages_il[f"https://ollama.com/library/{nm}/tags"] = f'<a href="/library/{nm}:7b"></a>'
+        hf_il = [{"id": "unsloth/auto-hf-7B-GGUF", "downloads": 5000, "pipeline_tag": "image-text-to-text",
+                  "tags": [], "siblings": sib("auto-hf-7B-Q4_K_M.gguf", "mmproj-f16.gguf")}]
+
+        def fetch_il(url):
+            if url in pages_il:
+                return 200, {}, pages_il[url].encode()
+            if "sort=downloads" in url and "pipeline_tag=image-text-to-text" in url:
+                return 200, {}, json.dumps(hf_il).encode()
+            if "/api/models?" in url:
+                return 200, {}, b"[]"
+            return 404, {}, b""
+
+        def man_il(name, tag):
+            if name in cur_fams or name in ("auto_ol", "hf.co/unsloth/auto-hf-7B-GGUF"):
+                return (f"d-{name}-{tag}", int(5.0 * config.GIB))
+            return None
+
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "discovery": {"families": cur_fams, "hf_search": 5, "hf_authors": [], "per_family": 1,
+                          "search_pages": ["https://ollama.com/search?c=vision&o=newest"]},
+        }, environ={}))
+        picked_il, _s, _n = discovery.discover(st_empty, "h1", "inc:1b", fetch_il, man_il, limit=4)
+        self.assertEqual([c["model"] for c in picked_il], [
+            "cur0:7b", "cur1:7b", "auto_ol:7b", "cur2:7b",
+        ])
+
+    def test_server_state_fields_and_self_contained_ui(self):
+        config.configure(config.build_config({
+            "state_file": self.state_file,
+            "secret": "test-secret",
+            "current_model": "inc:1b",
+            "state_retention_days": 90,
+            "ollama": {"num_ctx": 16384, "think": "low"},
+            "discovery": {"concurrency": 4},
+            "decision": {"min_prompt_speed_ratio": 0.7, "max_avg_seconds": 8.0, "confirm_close": True},
+        }, environ={}))
+        state.save_state(state.migrate_state({"fit_version": 3, "vram_ceiling_gb": 9.4}))
+        srv = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+        port = srv.server_address[1]
+        base = f"http://127.0.0.1:{port}"
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        orig_up = server.ollama_status
+        try:
+            server.ollama_status = lambda: True
+            code, _, body = _http_call(f"{base}/api/state")
+            self.assertEqual(code, 200)
+            st = json.loads(body)
+            self.assertEqual(st["vram_ceiling_gb"], 9.4)
+            cfg = st["config"]
+            self.assertEqual(cfg["num_ctx"], 16384)
+            self.assertEqual(cfg["think"], "low")
+            self.assertEqual(cfg["concurrency"], 4)
+            self.assertEqual(cfg["min_prompt_speed_ratio"], 0.7)
+            self.assertEqual(cfg["max_avg_seconds"], 8.0)
+            self.assertTrue(cfg["confirm_close"])
+            self.assertEqual(cfg["state_retention_days"], 90)
+
+            code, _, page_bytes = _http_call(f"{base}/")
+            self.assertEqual(code, 200)
+            page = page_bytes.decode("utf-8")
+            self.assertIn('data-lang="en"', page)
+            self.assertNotRegex(page, r'<script[^>]+src=["\']https?://')
+            self.assertNotRegex(page, r'<link[^>]+href=["\']https?://')
+        finally:
+            srv.shutdown()
+            srv.server_close()
+            server.ollama_status = orig_up
 
 
 if __name__ == "__main__":
